@@ -1,200 +1,184 @@
-# 🏎️ F1 Race Prediction System
+# 🏎️ F1 Race Predictor
 
-**Experience the app live here:** [**predict-f1.vercel.app**](https://predict-f1.vercel.app/)
+Predicts the finishing order of Formula 1 races from pre-race data (qualifying,
+recent form and weather) with a LightGBM learning-to-rank model. It also includes
+a natural-language assistant for querying eight seasons of race data.
 
----
+![Race dashboard](docs/screenshots/dashboard.png)
 
-A comprehensive machine learning system that predicts Formula 1 race finishing order with an interactive web interface and AI-powered database assistant. Built for **rolling predictions** throughout the 2026 season.
+**Live demo:** [predict-f1.vercel.app](https://predict-f1.vercel.app). The hosted
+backend runs on a free tier and may be asleep or offline, in which case the
+demo can't load predictions. Everything runs locally in a few minutes (see
+[Run it locally](#run-it-locally)).
 
-**Features:**
-- 🎯 **Race Outcome Prediction** - LightGBM ranking model for podium and finishing order predictions
-- 📊 **Interactive Dashboard** - Real-time predictions, analysis, and visualizations
-- 🤖 **AI Database Assistant** - Natural language queries powered by Groq/Ollama
-- 📈 **Performance Analytics** - Driver/team trends, position changes, and strategy insights
-- 🔄 **Rolling Updates** - Model improves after each race with new data
+## Features
 
----
+- **Race predictions:** predicted finishing order, podium and per-driver scores
+  for any race from 2018 to 2025, compared with the actual result.
+- **Upcoming races:** for races not in the dataset yet, the API fetches qualifying
+  from FastF1, builds the same features and predicts before lights out.
+- **Evaluation:** NDCG@3, NDCG@10, podium hit rate and Spearman ρ per race, plus
+  a predicted-vs-actual breakdown.
+- **F1 data assistant:** ask "Who finished 2nd in Monaco 2024?" or "How many
+  podiums did Verstappen get in 2024?". Common questions are answered by
+  deterministic rule-based SQL. Anything else falls back to an LLM (Groq or a
+  local Ollama model) that writes read-only, validated SQL.
 
-## 📸 Demo
+<table>
+  <tr>
+    <td><img src="docs/screenshots/grid-vs-predicted.png" alt="Grid vs predicted vs actual chart"></td>
+    <td><img src="docs/screenshots/chat.png" alt="F1 data assistant"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/analysis.png" alt="Predicted vs actual analysis"></td>
+    <td><img src="docs/screenshots/upcoming.png" alt="Upcoming races"></td>
+  </tr>
+</table>
 
-### Landing Page
-![Landing Page](./frontend/public/f1pic1.png)
+## How it works
 
-The main entry point where users select a season and race to generate predictions.
+```
+FastF1 (sessions, laps, weather)
+        │  backend/ml/fetch_data.py
+        ▼
+raw parquet ──► backend/ml/build_features.py ──► data/fe/features.parquet
+                                                    │
+                     backend/ml/trainer.py (LightGBM lambdarank, Optuna) 
+                                                    ▼
+                                         models/ranker_lgb.txt
+                                                    │
+FastAPI (backend/api.py) ◄──────────────────────────┘
+        │  /predict  /races  /status  /prepare-race  /chat
+        ▼
+React + Vite frontend
+```
 
----
+**The model** ranks drivers within each race (LightGBM `lambdarank`, one query
+group per race), so it optimises the order directly rather than predicting
+finishing positions one at a time. It only uses information known before the
+race:
 
-### Race Dashboard
-![Race Dashboard](./frontend/public/f1pic2.png)
-![Races Analysis](./frontend/public/f1pic4.png)
+| Group | Features |
+|-------|----------|
+| Grid | grid position, gap to pole in qualifying, grid vs qualifying difference (penalties) |
+| Form | driver's and team's average finish over their previous 3 races |
+| Weather | air/track temperature, wind speed and direction, wet flag |
+| Tyres | starting compound |
 
-**Features:**
-- Predicted finishing order with confidence scores
-- Podium highlighting (P1-P3)
-- Predicted vs. actual comparison (when available)
-- Interactive sorting and filtering
-- Performance metrics (NDCG@3, NDCG@10, Top-3 Hit, Spearman ρ)
-- Visual charts: Grid position vs. predicted finish, position deltas
+Post-race columns (overtakes, pit losses, position change) are computed for
+analysis but deliberately kept out of training.
 
----
+## Results
 
-### Prediction Table
-![Prediction Table](./frontend/public/f2pic3.png)
+Trained on 2018–2024 and evaluated on the 2025 season, which was held out from training (it is used only to pick the number of boosting rounds):
 
-Detailed table showing:
-- Predicted position
-- Driver and team
-- Grid position
-- Predicted score/confidence
-- Actual position (if race completed)
-- Position delta (+/-)
+| Metric | Model | Baseline: grid order |
+|--------|------:|------:|
+| NDCG@3 | 0.839 | 0.840 |
+| NDCG@10 | 0.881 | 0.885 |
+| Podium hit rate (top 3) | **0.792** | 0.750 |
+| Spearman ρ | **0.656** | 0.651 |
 
----
+Starting position is the strongest single predictor in F1, so "finish where you
+start" is a hard baseline to beat. The model matches it on overall ranking and
+is better at picking the podium, mainly by using recent driver and team form.
 
-### Upcoming Races
-![Upcoming Races](./frontend/public/f1pic5.png)
+> **Data-quality fix:** an earlier version reported NDCG@3 ≈ 0.86. Two problems
+> inflated that number. The rolling form features sorted races alphabetically
+> within a season instead of by calendar order, so some races "saw" later
+> results. Seven races were also duplicated in the raw data. Both are fixed, and
+> the numbers above come from the corrected pipeline.
 
-Dedicated page for future race predictions with automatic detection of next available race.
+## Run it locally
 
----
+Requirements: Python 3.10+, Node 20+, and [Git LFS](https://git-lfs.com) (for the
+chatbot database).
 
-### AI Database Assistant
-![AI Database Assistant](./frontend/public/f1pic6.png)
+```bash
+git clone https://github.com/spandan3/f1-project.git
+cd f1-project
+git lfs pull
 
-**Natural Language Query Interface:**
-- Ask questions in plain English
-- Powered by Groq (Llama 3.1 70B) or Ollama (local)
-- Query 8 years of F1 data (2018-2025)
-- View generated SQL queries
-- Interactive data tables for results
+# Backend: http://127.0.0.1:8000 (API docs at /docs)
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run_api.py
+```
 
-**Example Questions:**
-- "Who won the 2023 championship?"
-- "Who finished 2nd in Monaco 2024?"
-- "Who had the fastest lap in Bahrain 2023?"
-- "How many podiums did Verstappen get in 2024?"
+```bash
+# Frontend: http://localhost:5173 (in a second terminal)
+cd frontend
+npm install
+npm run dev
+```
 
----
+The trained model, feature table, race calendars and chatbot database are all
+in the repo, so historical predictions and the assistant work **offline**. Only
+upcoming-race predictions need internet access, to fetch qualifying from FastF1.
 
-### Performance Metrics
+Optional settings (an LLM key for open-ended chat questions, CORS origins) are
+listed in [`.env.example`](.env.example).
 
-Real-time model performance metrics including NDCG scores, hit rates, and correlation coefficients.
-
----
-
-## 🛠️ Tech Stack
-
-**Backend**
-- Python 3.10+
-- FastAPI - REST API framework
-- LightGBM - Gradient boosting for ranking
-- Optuna - Hyperparameter optimization
-- FastF1 - F1 data API wrapper
-- Pandas/NumPy - Data processing
-
-**Frontend**
-- React 18 + TypeScript
-- Vite - Build tool
-- Tailwind CSS - Styling
-- TanStack React Query - Data fetching
-- React Router - Routing
-- Recharts - Visualizations
-
-**Data & ML**
-- Parquet - Efficient data storage
-- Scikit-learn - ML utilities
-- Joblib - Model serialization
-
-**Chatbot & AI**
-- Groq API - Cloud LLM (Llama 3.1 70B)
-- Ollama - Local LLM support (DeepSeek Coder 6.7B)
-- SQLite - Database for natural language queries
-- Python-dotenv - Environment variable management
-
----
-
-## 📦 Current Data
-
-**8 years of F1 data (2018-2025) already fetched:**
-
-**Total: 173 races, 3,978 driver-race rows**
-
-
----
-
-
-## 🌐 API ENDPOINTS
-
-
+## API
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/` | GET | Health check |
-| `/predict` | GET | Get predictions (params: `year`, `round`) |
-| `/update` | POST | Update after race (params: `year`, `round`, `retrain`) |
-| `/races/{year}` | GET | List races for a year |
-| `/status` | GET | System status (data years, model info) |
-| `/chat` | POST | AI database assistant (params: `question`, `use_llm`) |
+| `/status` | GET | Model/data status, seasons covered, upcoming season |
+| `/races/{year}` | GET | Race calendar for a season |
+| `/predict?year=&round=` | GET | Predicted order (and metrics if the race is finished) |
+| `/prepare-race?year=&race=` | POST | Fetch qualifying and build features for an upcoming race |
+| `/update?year=&race=` | POST | Add a finished race to the dataset and optionally retrain |
+| `/chat?question=` | POST | Answer a question about the database |
 
----
+## Updating for a new season
 
-## 📊 MODEL FEATURES (Pre-Race Only)
+The app follows the calendar: the Upcoming page shows the current season until
+its last race, then switches to the next one as soon as FastF1 publishes the
+calendar. To fold a finished season into the training data:
 
-The model uses **only pre-race data**
+```bash
+python -m backend.ml.fetch_data --years 2018-2026   # download sessions (slow on first run, cached after)
+python -m backend.ml.build_features                 # rebuild data/fe/features.parquet
+python -m backend.ml.trainer                        # retrain (add --tune to rerun Optuna)
+python -m backend.chatbot.db_loader                 # rebuild the chatbot database
+```
 
-| Category | Features | When Known |
-|----------|----------|------------|
-| **Grid** | `grid_pos`, `quali_gap_s`, `grid_quali_diff` | After qualifying (Saturday) |
-| **Form** | `driver_last3_avg_finish`, `team_last3_avg_finish` | Historical (past 3 races) |
-| **Weather** | `mean_air_temp`, `mean_track_temp`, `is_wet_flag`, `wind_*` | Race morning forecast |
-| **Tyres** | `start_compound`, `start_soft/medium/hard/inter/wet` | Formation lap |
+After a single race, `python -m backend.ml.update --year 2026 --race "Abu Dhabi Grand Prix"`
+does the fetch, rebuild and retrain in one step.
 
-### Current Performance
+## Development
 
-| Metric | Value | Meaning |
-|--------|-------|---------|
-| **NDCG@3** | ~0.86 | 86% podium prediction accuracy |
-| **NDCG@10** | ~0.89 | 89% points positions accuracy |
+```bash
+pip install -r requirements-dev.txt
+pytest                         # ranking metrics, API and chatbot tests
+ruff check backend tests
+cd frontend && npm run build   # type-check + production build
+```
 
+CI runs the same checks on every push.
 
----
+```
+backend/
+  api.py              FastAPI app
+  ml/                 data fetching, feature engineering, training, prediction
+  chatbot/            rule-based + LLM NL→SQL assistant (see its README)
+data/
+  fe/features.parquet model features (one row per driver per race)
+  schedules/          bundled race calendars (offline fallback)
+  f1_chatbot.db       SQLite database for the assistant (Git LFS)
+models/               trained LightGBM ranker + metadata
+frontend/             React + Vite app
+tests/                pytest suite
+```
 
-## 📈 METRICS
+## Tech stack
 
-| Metric | What It Measures |
-|--------|-----------------|
-| **NDCG@3** | Podium prediction quality |
-| **NDCG@10** | Points positions prediction |
-| **Top-3 Hit** | % of actual podium in predicted top 3 |
-| **Spearman ρ** | Overall rank correlation |
+**ML & data:** LightGBM (lambdarank), Optuna, scikit-learn, pandas, FastF1 ·
+**Backend:** FastAPI, SQLite, Groq / Ollama (optional) · **Frontend:** React,
+TypeScript, Vite, Tailwind CSS, TanStack Query, Recharts
 
----
+## Credits
 
-## 🤖 AI Database Assistant
-
-The chatbot allows natural language queries against the F1 database:
-
-**Usage:**
-- Ask questions in plain English
-- View generated SQL queries
-- Get instant answers from 8 years of F1 data
-
-**Supported Queries:**
-- Championship standings ("Who won the 2023 championship?")
-- Race positions ("Who finished 2nd in Monaco 2024?")
-- Lap times ("Who had the fastest lap in Bahrain 2023?")
-- Statistics ("How many podiums did Verstappen get in 2024?")
-
-See `backend/chatbot/README.md` for detailed documentation.
-
----
-
-## 🙏 CREDITS
-
-- [FastF1](https://github.com/theOehrly/Fast-F1) - F1 telemetry data
-- [LightGBM](https://lightgbm.readthedocs.io/) - Gradient boosting framework
-- [FastAPI](https://fastapi.tiangolo.com/) - API framework
-- [Groq](https://groq.com/) - AI inference platform (free tier)
-- [Ollama](https://ollama.ai/) - Local LLM runtime
-
-
+Data from [FastF1](https://github.com/theOehrly/Fast-F1). This is an unofficial
+fan project and is not associated with Formula 1 or the FIA.

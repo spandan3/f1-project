@@ -6,14 +6,17 @@ A free, local-data chatbot for querying F1 analytics data using natural language
 
 The chatbot uses a **hybrid approach**:
 
-1. **Rule-based handlers** (fast, accurate) for common queries:
-   - Fastest lap queries
-   - Race winner queries
-   - Pole position queries
-   - Team/driver points queries
+1. **Rule-based handlers** (fast, deterministic, no LLM) are tried first:
+   - Race winner, finishing position ("who finished 2nd")
+   - Pole position, fastest lap
+   - Podium and win counts per driver
+   - Championship, most wins/poles, team points
+   - Races are matched by official name, short name or circuit nickname
+     (Silverstone, Spa, Interlagos...), drivers by surname or abbreviation.
 
-2. **LLM-based NL→SQL translation** (Ollama) for arbitrary questions:
-   - Uses local LLM (Llama 3.1:8b) - completely free
+2. **LLM-based NL→SQL translation** (Groq or Ollama) when no rule matches:
+   - Groq if `GROQ_API_KEY` is set, otherwise a local Ollama model
+     (`CHATBOT_MODEL`, default `deepseek-coder:6.7b`)
    - Converts natural language → SQL
    - Validates SQL for safety (read-only)
 
@@ -69,13 +72,13 @@ from backend.chatbot import ask_question
 response = ask_question("Who had the fastest lap in Monaco 2023?")
 
 print(response["answer"])
-# "Max Verstappen had the fastest lap with a time of 1:15.650."
+# "HAM (Mercedes) set the fastest lap at the 2023 Monaco Grand Prix: 1:15.650."
 
 print(response["sql"])
 # SELECT Driver, MIN(LapTime) as FastestLapTime FROM laps WHERE ...
 
 print(response["rows"])
-# [{"Driver": "Max Verstappen", "FastestLapTime": "0 days 01:15.650000", ...}]
+# [{"Driver": "HAM", "FastestLapTime": "1:15.650", ...}]
 ```
 
 ### REST API
@@ -116,10 +119,13 @@ curl "http://localhost:8000/chat?question=Who%20won%20Bahrain%202024"
 
 - "Who had the fastest lap in Monaco 2023?"
 - "Who won the Bahrain Grand Prix in 2024?"
-- "Who got pole position in Monaco 2023?"
+- "Who finished 2nd in Monaco 2024?"
+- "Who got pole position at Silverstone 2022?"
+- "How many podiums did Verstappen get in 2024?"
+- "Who won the 2023 championship?"
 - "Which team scored the most points in 2022?"
 
-### LLM-based (requires Ollama)
+### LLM-based (requires Groq or Ollama)
 
 - "Show me all races where Verstappen finished in the top 3 in 2023"
 - "What was the average lap time for Hamilton in Silverstone 2024?"

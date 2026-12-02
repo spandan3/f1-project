@@ -16,7 +16,7 @@ from .db_loader import get_db_schema  # noqa: E402  (load .env before reading co
 
 # Configuration
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-OLLAMA_MODEL = os.getenv("CHABOT_MODEL", "deepseek-coder:6.7b")
+OLLAMA_MODEL = os.getenv("CHATBOT_MODEL", os.getenv("CHABOT_MODEL", "deepseek-coder:6.7b"))
 GROQ_MODEL = os.getenv(
     "GROQ_MODEL", "llama-3.1-8b-instant"
 )  # Default: fast model. Options: llama-3.3-70b-versatile (best), mixtral-8x7b-32768
