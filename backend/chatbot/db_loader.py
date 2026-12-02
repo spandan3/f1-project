@@ -5,6 +5,7 @@ Database loader: Converts Parquet files to SQLite for querying.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,16 @@ import pandas as pd
 from ..ml.common import BASE_DIR, RAW_DIR
 
 DB_PATH = BASE_DIR / "data" / "f1_chatbot.db"
+
+
+@contextmanager
+def get_db_connection(db_path: Path = DB_PATH):
+    """Open the chatbot database read-only and close it afterwards."""
+    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def load_parquet_to_sqlite(force_rebuild: bool = False) -> Path:
@@ -101,6 +112,7 @@ def load_parquet_to_sqlite(force_rebuild: bool = False) -> Path:
                 keep_cols.append(col)
 
         df_res = df_res[[c for c in keep_cols if c in df_res.columns]].copy()
+        df_res = df_res.drop_duplicates()
         df_res.to_sql("results", conn, if_exists="replace", index=False)
         print(f"   [OK] {len(df_res):,} rows")
 
@@ -160,6 +172,7 @@ def load_parquet_to_sqlite(force_rebuild: bool = False) -> Path:
         if "LapTime" in df_laps.columns:
             df_laps["LapTime"] = df_laps["LapTime"].astype(str)
 
+        df_laps = df_laps.drop_duplicates()
         df_laps.to_sql("laps", conn, if_exists="replace", index=False)
         print(f"   [OK] {len(df_laps):,} rows")
 
@@ -182,6 +195,7 @@ def load_parquet_to_sqlite(force_rebuild: bool = False) -> Path:
                 if alt[col] in df_wx.columns:
                     df_wx[col] = df_wx[alt[col]]
 
+        df_wx = df_wx.drop_duplicates()
         df_wx.to_sql("weather", conn, if_exists="replace", index=False)
         print(f"   [OK] {len(df_wx):,} rows")
 

@@ -17,6 +17,7 @@ from .common import (
     CACHE_DIR,
     FE_DIR,
     PRE_RACE_FEATURES,
+    add_round_number,
     to_seconds,
 )
 
@@ -127,17 +128,25 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
 
     df = pd.concat(rows, ignore_index=True)
     df["finish_pos"] = pd.to_numeric(df["Position"], errors="coerce")
-    df = df.sort_values(["Driver", "event_year", "event_name"])
+    df = add_round_number(df.drop_duplicates(subset=["event_year", "event_name", "DriverNumber"]))
+    df = df.sort_values(["event_year", "round"], kind="mergesort")
 
+    # Form going INTO the upcoming race = mean of the 3 most recent finished races
+    # (no shift here: every race in this window is already in the past).
     def last3(s):
-        return s.shift().rolling(3, min_periods=1).mean()
+        return s.rolling(3, min_periods=1).mean()
 
     df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
-    df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
+    team_race = df.groupby(["TeamName", "event_year", "round"], sort=False)["finish_pos"].mean().reset_index()
+    team_race = team_race.sort_values(["event_year", "round"], kind="mergesort")
+    team_race["team_last3_avg_finish"] = team_race.groupby("TeamName", group_keys=False)[
+        "finish_pos"
+    ].transform(last3)
+    df = df.merge(team_race.drop(columns="finish_pos"), on=["TeamName", "event_year", "round"], how="left")
 
-    # Keep only the LATEST value per DriverNumber
+    # Keep only the LATEST value per driver
     latest = (
-        df.sort_values(["event_year", "event_name"])
+        df.sort_values(["event_year", "round"], kind="mergesort")
         .groupby(["Driver", "TeamName", "DriverNumber"], as_index=False)
         .tail(1)[["Driver", "TeamName", "DriverNumber", "driver_last3_avg_finish", "team_last3_avg_finish"]]
     )

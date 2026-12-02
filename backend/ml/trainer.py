@@ -62,7 +62,15 @@ def prepare_data(df: pd.DataFrame):
         valid = df[df["race_id"].isin(hold_races)].copy()
         train = df[~df["race_id"].isin(hold_races)].copy()
 
-    cat_cols = [c for c in features if str(train[c].dtype) == "category"]
+    # LightGBM only accepts numeric/bool/category columns; strings (e.g. start_compound) become categories.
+    cat_cols = [
+        c
+        for c in features
+        if not pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])
+    ]
+    for part in (train, valid):
+        for c in cat_cols:
+            part[c] = part[c].astype("category")
 
     return train, valid, features, cat_cols
 
@@ -192,6 +200,13 @@ def main(tune: bool = False, n_trials: int = 50):
             "feature_pre_filter": False,
             **best_params,
         }
+    elif (MODEL_DIR / "ranker_meta.joblib").exists() and joblib.load(MODEL_DIR / "ranker_meta.joblib").get(
+        "tuned"
+    ):
+        # Reuse the previously tuned hyperparameters (run with --tune to search again).
+        final_params = joblib.load(MODEL_DIR / "ranker_meta.joblib")["params"]
+        tune = True
+        print("\n🏋️ Training with previously tuned parameters...")
     else:
         print("\n🏋️ Training with default parameters...")
         final_params = {

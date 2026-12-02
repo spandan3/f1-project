@@ -391,3 +391,61 @@ def add_starting_compound(df: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
         df[f"start_{comp.lower()}"] = (df["start_compound"] == comp).astype("Int64")
 
     return df
+
+
+# ============================================================================
+# CHRONOLOGICAL ORDERING & FORM FEATURES
+# ============================================================================
+
+
+def add_round_number(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Add a ``round`` column (calendar order within the season).
+
+    Rolling "form" features must be computed in race order. Sorting by event
+    name is alphabetical, which would let e.g. the Abu Dhabi GP (last race)
+    come first and leak later results into earlier races.
+    """
+    from .fetch_data import get_available_races
+
+    lookup = {}
+    for year in df["event_year"].dropna().unique():
+        for race in get_available_races(int(year)):
+            lookup[(int(year), race["race_name"])] = race["round"]
+    df = df.copy()
+    df["round"] = [
+        lookup.get((int(y), n), 99) for y, n in zip(df["event_year"], df["event_name"], strict=True)
+    ]
+    return df
+
+
+def add_form_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Add driver/team average finishing position over their previous 3 races.
+
+    Uses only races strictly before the current one (shift), in calendar order.
+    """
+    df = add_round_number(df)
+    df = df.sort_values(["event_year", "round", "Driver"], kind="mergesort").reset_index(drop=True)
+
+    def last3(s: pd.Series) -> pd.Series:
+        return s.shift().rolling(3, min_periods=1).mean()
+
+    df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
+
+    # Team form: average team result per race first, so both cars count as one race.
+    team_race = (
+        df.groupby(["TeamName", "event_year", "round"], sort=False)["finish_pos"]
+        .mean()
+        .reset_index()
+        .sort_values(["event_year", "round"], kind="mergesort")
+    )
+    team_race["team_last3_avg_finish"] = team_race.groupby("TeamName", group_keys=False)[
+        "finish_pos"
+    ].transform(last3)
+    df = df.merge(
+        team_race[["TeamName", "event_year", "round", "team_last3_avg_finish"]],
+        on=["TeamName", "event_year", "round"],
+        how="left",
+    )
+    return df.drop(columns=["round"])

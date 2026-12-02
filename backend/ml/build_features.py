@@ -18,6 +18,7 @@ from .common import (
     PROC_DIR,
     RAW_DIR,
     ZERO_FILL_COLS,
+    add_form_features,
     add_starting_compound,
     add_weather_columns,
     build_weather_features,
@@ -55,6 +56,9 @@ def build_features(
 
     print("📊 Loading raw data...")
     res = pd.read_parquet(RAW_RES)
+    # A re-fetched race can leave repeated rows; keep one row per driver per session.
+    dedup_keys = [c for c in ("event_year", "event_name", "session_type", "DriverNumber") if c in res.columns]
+    res = res.drop_duplicates(subset=dedup_keys)
     laps = pd.read_parquet(RAW_LAPS) if RAW_LAPS.exists() else pd.DataFrame()
 
     # Apply year filters
@@ -158,17 +162,9 @@ def build_features(
     df["grid_quali_diff"] = df["grid_pos"] - df["quali_pos_final"]
     df = df.drop(columns=["GridPosition"])
 
-    # Sort chronologically for rolling calculations
-    df = df.sort_values(["Driver", "event_year", "event_name"], kind="mergesort").reset_index(drop=True)
-
-    # === ROLLING AVERAGES ===
+    # === ROLLING AVERAGES (calendar order, previous races only) ===
     print("🔧 Computing rolling averages...")
-
-    def last3(s):
-        return s.shift().rolling(3, min_periods=1).mean()
-
-    df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
-    df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
+    df = add_form_features(df)
 
     # Fill early-season gaps
     for c in ["driver_last3_avg_finish", "team_last3_avg_finish"]:
@@ -274,7 +270,7 @@ def build_features(
         "finish_pos",
         "scored_points",
     ] + feature_cols
-    out = df[keep].copy()
+    out = df[keep].drop_duplicates(subset=["race_id", "Driver"]).copy()
 
     # NA handling
     for c in ZERO_FILL_COLS:
