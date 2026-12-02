@@ -4,6 +4,7 @@ These are fast, accurate, and don't require LLM calls.
 """
 
 import re
+from functools import lru_cache
 
 # Common intent patterns
 INTENT_PATTERNS = {
@@ -71,57 +72,136 @@ INTENT_PATTERNS = {
 }
 
 
+# Circuit nicknames people use instead of the official event name.
+RACE_ALIASES = {
+    "silverstone": "British Grand Prix",
+    "spa": "Belgian Grand Prix",
+    "monza": "Italian Grand Prix",
+    "imola": "Emilia Romagna Grand Prix",
+    "interlagos": "São Paulo Grand Prix",
+    "brazil": "São Paulo Grand Prix",
+    "brazilian": "São Paulo Grand Prix",
+    "sao paulo": "São Paulo Grand Prix",
+    "suzuka": "Japanese Grand Prix",
+    "baku": "Azerbaijan Grand Prix",
+    "jeddah": "Saudi Arabian Grand Prix",
+    "saudi": "Saudi Arabian Grand Prix",
+    "cota": "United States Grand Prix",
+    "austin": "United States Grand Prix",
+    "vegas": "Las Vegas Grand Prix",
+    "mexico": "Mexico City Grand Prix",
+    "melbourne": "Australian Grand Prix",
+    "zandvoort": "Dutch Grand Prix",
+    "barcelona": "Spanish Grand Prix",
+    "montreal": "Canadian Grand Prix",
+    "abu dhabi": "Abu Dhabi Grand Prix",
+    "yas marina": "Abu Dhabi Grand Prix",
+}
+
+# Driver abbreviations that are not simply the first three letters of the surname.
+DRIVER_ALIASES = {
+    "schumacher": "MSC",
+    "de vries": "DEV",
+    "perez": "PER",
+    "pérez": "PER",
+    "checo": "PER",
+    "hulkenberg": "HUL",
+    "hülkenberg": "HUL",
+    "raikkonen": "RAI",
+    "räikkönen": "RAI",
+    "kimi": "ANT",
+    "max": "VER",
+    "lewis": "HAM",
+}
+
+ORDINALS = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+    "last": None,
+}
+
+
+@lru_cache(maxsize=1)
+def _known_events() -> dict[str, str]:
+    """Map lower-case short names ("monaco", "abu dhabi") to official event names from the DB."""
+    from .db_loader import get_db_connection
+
+    names = {}
+    try:
+        with get_db_connection() as conn:
+            for (name,) in conn.execute("SELECT DISTINCT event_name FROM results"):
+                names[name.lower()] = name
+                short = name.lower().replace(" grand prix", "").strip()
+                names.setdefault(short, name)
+    except Exception:
+        pass
+    return names
+
+
+@lru_cache(maxsize=1)
+def _known_drivers() -> set[str]:
+    from .db_loader import get_db_connection
+
+    try:
+        with get_db_connection() as conn:
+            return {d for (d,) in conn.execute("SELECT DISTINCT Driver FROM results") if d}
+    except Exception:
+        return set()
+
+
 def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
     """
     Extract year and race name from question.
 
-    Args:
-        question: Natural language question
-
-    Returns:
-        Tuple of (year, race_name) or (None, None) if not found
+    Matches official event names ("Abu Dhabi Grand Prix"), their short forms
+    ("Abu Dhabi") and common circuit nicknames ("Silverstone", "Spa").
     """
-    # Extract year (4 digits)
     year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
 
-    # Extract race name (common GPs)
-    race_patterns = [
-        r"Monaco\s+Grand\s+Prix",
-        r"Bahrain\s+Grand\s+Prix",
-        r"Monaco",
-        r"Bahrain",
-        r"Silverstone",
-        r"British\s+Grand\s+Prix",
-        r"Spa",
-        r"Belgian\s+Grand\s+Prix",
-        r"Monza",
-        r"Italian\s+Grand\s+Prix",
-        r"Singapore\s+Grand\s+Prix",
-        r"Singapore",
-    ]
+    q = question.lower()
+    candidates = {**_known_events(), **{k: v for k, v in RACE_ALIASES.items()}}
+    # Longest match first so "abu dhabi grand prix" beats "abu dhabi".
+    for key in sorted(candidates, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(key)}\b", q):
+            return year, candidates[key]
+    return year, None
 
-    race_name = None
-    for pattern in race_patterns:
-        match = re.search(pattern, question, re.IGNORECASE)
-        if match:
-            race_name = match.group(0)
-            # Normalize to full name
-            if race_name.lower() == "monaco":
-                race_name = "Monaco Grand Prix"
-            elif race_name.lower() == "bahrain":
-                race_name = "Bahrain Grand Prix"
-            elif race_name.lower() == "silverstone" or race_name.lower() == "british":
-                race_name = "British Grand Prix"
-            elif race_name.lower() == "spa" or race_name.lower() == "belgian":
-                race_name = "Belgian Grand Prix"
-            elif race_name.lower() == "monza" or race_name.lower() == "italian":
-                race_name = "Italian Grand Prix"
-            elif race_name.lower() == "singapore":
-                race_name = "Singapore Grand Prix"
-            break
 
-    return year, race_name
+def extract_driver(question: str) -> str | None:
+    """Find a driver abbreviation (e.g. "VER") from a surname, nickname or the abbreviation itself."""
+    known = _known_drivers()
+    q = question.lower()
+    for alias, code in DRIVER_ALIASES.items():
+        if re.search(rf"\b{re.escape(alias)}\b", q) and (not known or code in known):
+            return code
+    for word in re.findall(r"[A-Za-zÀ-ÿ]+", question):
+        if word.isupper() and len(word) == 3 and word in known:
+            return word
+        code = word[:3].upper()
+        if len(word) >= 4 and word[0].isupper() and code in known:
+            return code
+    return None
+
+
+def extract_position(question: str) -> int | None:
+    """Find a finishing position: "2nd", "P2", "second", "position 2"."""
+    q = question.lower()
+    m = re.search(r"\b(?:p|position\s*)(\d{1,2})\b", q) or re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", q)
+    if m:
+        return int(m.group(1))
+    for word, pos in ORDINALS.items():
+        if pos and re.search(rf"\b{word}\b", q):
+            return pos
+    return None
 
 
 def handle_fastest_lap(question: str) -> str | None:
@@ -411,55 +491,103 @@ def handle_championship(question: str) -> str | None:
     return sql.strip()
 
 
+def handle_finishing_position(question: str) -> str | None:
+    """Example: "Who finished 2nd in Monaco 2024?" """
+    year, race_name = extract_year_and_race(question)
+    pos = extract_position(question)
+    if not year or not race_name or not pos:
+        return None
+    race = race_name.replace("'", "''")
+    return f"""
+    SELECT Driver, TeamName, Position AS FinishPosition, GridPosition, event_year, event_name
+    FROM results
+    WHERE event_year = {year} AND event_name = '{race}' AND session_type = 'R' AND Position = {pos}
+    LIMIT 1
+    """.strip()
+
+
+def handle_podium_count(question: str) -> str | None:
+    """Example: "How many podiums did Verstappen get in 2024?" """
+    year_match = re.search(r"\b(20\d{2})\b", question)
+    driver = extract_driver(question)
+    if not driver:
+        return None
+    year_filter = f"AND event_year = {int(year_match.group(1))}" if year_match else ""
+    return f"""
+    SELECT Driver, COUNT(*) AS Podiums,
+           SUM(CASE WHEN Position = 1 THEN 1 ELSE 0 END) AS Wins
+    FROM results
+    WHERE Driver = '{driver}' AND session_type = 'R' AND Position BETWEEN 1 AND 3 {year_filter}
+    GROUP BY Driver
+    """.strip()
+
+
+def handle_driver_wins(question: str) -> str | None:
+    """Example: "How many races did Hamilton win in 2021?" """
+    year_match = re.search(r"\b(20\d{2})\b", question)
+    driver = extract_driver(question)
+    if not driver:
+        return None
+    year_filter = f"AND event_year = {int(year_match.group(1))}" if year_match else ""
+    return f"""
+    SELECT Driver, COUNT(*) AS Wins
+    FROM results
+    WHERE Driver = '{driver}' AND session_type = 'R' AND Position = 1 {year_filter}
+    GROUP BY Driver
+    """.strip()
+
+
+# Intents are tried in this order; the first handler that can build a query wins.
+# Specific questions ("how many podiums", "finished 2nd") come before broad ones ("won").
+INTENT_ORDER = [
+    ("podium_count", r"how\s+many\s+podiums|podium\s+count|podiums?\s+did"),
+    ("driver_wins", r"how\s+many\s+(?:races|wins|grands?\s+prix)"),
+    ("finishing_position", r"finish(?:ed)?\s+(?:in\s+)?(?:p?\d|\w+(?:st|nd|rd|th)\b|first|second|third)"),
+    ("most_poles", "|".join(INTENT_PATTERNS["most_poles"])),
+    ("pole_position", "|".join(INTENT_PATTERNS["pole_position"])),
+    ("fastest_lap", "|".join(INTENT_PATTERNS["fastest_lap"])),
+    ("championship", "|".join(INTENT_PATTERNS["championship"])),
+    ("most_wins", "|".join(INTENT_PATTERNS["most_wins"])),
+    ("race_winner", "|".join(INTENT_PATTERNS["race_winner"])),
+    ("team_points", "|".join(INTENT_PATTERNS["team_points"])),
+    ("worst_driver", "|".join(INTENT_PATTERNS["worst_driver"])),
+    ("best_driver", "|".join(INTENT_PATTERNS["best_driver"] + INTENT_PATTERNS["driver_points"])),
+]
+
+HANDLERS = {
+    "podium_count": lambda q: handle_podium_count(q),
+    "driver_wins": lambda q: handle_driver_wins(q),
+    "finishing_position": lambda q: handle_finishing_position(q),
+    "most_poles": lambda q: handle_most_poles(q),
+    "pole_position": lambda q: handle_pole_position(q),
+    "fastest_lap": lambda q: handle_fastest_lap(q),
+    "championship": lambda q: handle_championship(q),
+    "most_wins": lambda q: handle_most_wins(q),
+    "race_winner": lambda q: handle_race_winner(q),
+    "team_points": lambda q: handle_team_points(q),
+    "worst_driver": lambda q: handle_worst_driver(q),
+    "best_driver": lambda q: handle_best_driver(q),
+}
+
+
 def detect_intent(question: str) -> str | None:
-    """
-    Detect query intent from question.
-
-    Args:
-        question: Natural language question
-
-    Returns:
-        Intent name (e.g., "fastest_lap") or None
-    """
-    question_lower = question.lower()
-
-    for intent, patterns in INTENT_PATTERNS.items():
-        for pattern in patterns:
-            if re.search(pattern, question_lower):
-                return intent
-
+    """Return the first intent whose pattern matches the question, or None."""
+    q = question.lower()
+    for intent, pattern in INTENT_ORDER:
+        if re.search(pattern, q):
+            return intent
     return None
 
 
 def get_rule_based_sql(question: str) -> str | None:
     """
-    Try to generate SQL using rule-based handlers.
-
-    Args:
-        question: Natural language question
-
-    Returns:
-        SQL query string or None if no rule matches
+    Try every matching intent in priority order and return the first SQL a
+    handler can build (a handler returns None when it lacks a year, race, etc.).
     """
-    intent = detect_intent(question)
-
-    if intent == "fastest_lap":
-        return handle_fastest_lap(question)
-    elif intent == "race_winner":
-        return handle_race_winner(question)
-    elif intent == "pole_position":
-        return handle_pole_position(question)
-    elif intent == "team_points":
-        return handle_team_points(question)
-    elif intent == "most_wins":
-        return handle_most_wins(question)
-    elif intent == "best_driver":
-        return handle_best_driver(question)
-    elif intent == "most_poles":
-        return handle_most_poles(question)
-    elif intent == "worst_driver":
-        return handle_worst_driver(question)
-    elif intent == "championship":
-        return handle_championship(question)
-
+    q = question.lower()
+    for intent, pattern in INTENT_ORDER:
+        if re.search(pattern, q):
+            sql = HANDLERS[intent](question)
+            if sql:
+                return sql
     return None

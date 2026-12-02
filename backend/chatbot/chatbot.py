@@ -2,6 +2,7 @@
 Main chatbot orchestrator: Combines rule-based and LLM-based query generation.
 """
 
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -10,9 +11,8 @@ from typing import Any
 import pandas as pd
 
 from .db_loader import DB_PATH
-
-# Rule-based handlers removed - always use LLM for better interpretation
 from .nl_to_sql import check_llm_available, translate_question_to_sql
+from .rule_handlers import get_rule_based_sql
 from .sql_validator import sanitize_sql, validate_sql
 
 
@@ -221,6 +221,49 @@ class F1Chatbot:
             "error": None,
         }
 
+    @staticmethod
+    def _format_lap_time(value) -> str:
+        """Turn "0 days 00:01:15.650000" into "1:15.650"."""
+        try:
+            td = pd.to_timedelta(value)
+        except (ValueError, TypeError):
+            return str(value)
+        total = td.total_seconds()
+        minutes, seconds = divmod(total, 60)
+        return f"{int(minutes)}:{seconds:06.3f}"
+
+    @staticmethod
+    def _ordinal(n: int) -> str:
+        suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        return f"{n}{suffix}"
+
+    def _answer_from_columns(self, row: pd.Series) -> str | None:
+        cols = set(row.index)
+        driver = row.get("Driver")
+        team = row.get("TeamName")
+        team_str = f" ({team})" if isinstance(team, str) and team else ""
+        where = ""
+        if "event_name" in cols and "event_year" in cols:
+            where = f" at the {row['event_year']} {row['event_name']}"
+
+        if "Podiums" in cols:
+            wins = int(row.get("Wins", 0) or 0)
+            return f"{driver} scored {int(row['Podiums'])} podiums, including {wins} wins."
+        if "Wins" in cols and "Podiums" not in cols and "TotalPoints" not in cols:
+            return f"{driver} won {int(row['Wins'])} races."
+        if "FastestLapTime" in cols:
+            return f"{driver}{team_str} set the fastest lap{where}: {self._format_lap_time(row['FastestLapTime'])}."
+        if "FinishPosition" in cols and pd.notna(row["FinishPosition"]):
+            pos = int(float(row["FinishPosition"]))
+            if pos == 1:
+                return f"{driver}{team_str} won{where}."
+            return f"{driver}{team_str} finished {self._ordinal(pos)}{where}."
+        if "GridPosition" in cols and "FinishPosition" not in cols and len(cols) <= 5:
+            return f"{driver}{team_str} took pole position{where}."
+        if "TotalPoints" in cols and "Races" in cols and driver:
+            return f"{driver}{team_str} topped the standings with {row['TotalPoints']:g} Grand Prix points (sprints excluded) from {int(row['Races'])} races."
+        return None
+
     def _generate_answer(self, df: pd.DataFrame, question: str) -> str:
         """
         Generate natural language answer from query results.
@@ -234,6 +277,12 @@ class F1Chatbot:
         """
         if df.empty:
             return "I couldn't find any data matching your question. Try rephrasing with a specific year (2018-2025) and clearer criteria."
+
+        # Answers keyed on the columns the query returned (rule-based queries use these names).
+        if len(df) == 1:
+            shaped = self._answer_from_columns(df.iloc[0])
+            if shaped:
+                return shaped
 
         # Simple heuristics based on question type
         question_lower = question.lower()
@@ -447,38 +496,28 @@ class F1Chatbot:
         if validation_error:
             return validation_error
 
-        sql = None
         error = None
-        method = "llm"
 
-        # Always use LLM for all questions (no rule-based handlers)
-        if use_llm:
+        # 1. Fast, deterministic rule-based handlers (no LLM needed).
+        sql = get_rule_based_sql(question)
+        method = "rule_based" if sql else "none"
+
+        # 2. Fall back to an LLM (Groq or Ollama) for anything else.
+        if not sql and use_llm:
             if not self.llm_available:
-                import os
-
                 if os.getenv("GROQ_API_KEY"):
-                    error_msg = "Groq API key is set but API call failed. Check your API key at https://console.groq.com/"
+                    error = "Groq API key is set but the API call failed. Check your key at https://console.groq.com/"
                 else:
-                    error_msg = (
-                        "LLM is not available. Options:\n"
-                        "1. Install Ollama: https://ollama.ai/ (then: ollama pull deepseek-coder:6.7b)\n"
-                        "2. OR set GROQ_API_KEY env var for cloud LLM (free tier available)"
+                    error = (
+                        "No LLM is configured, so only the built-in question types are supported. "
+                        "Set GROQ_API_KEY or install Ollama to ask anything."
                     )
-                return {
-                    "answer": f"I couldn't understand your question and LLM is not available.\n\n{error_msg}",
-                    "rows": [],
-                    "explanation": "LLM handler not available.",
-                    "sql": None,
-                    "method": "none",
-                    "error": "LLM not available",
-                }
-
-            try:
-                sql = translate_question_to_sql(question)
-                method = "llm"
-            except Exception as e:
-                error = str(e)
-                sql = None
+            else:
+                try:
+                    sql = translate_question_to_sql(question)
+                    method = "llm"
+                except Exception as e:
+                    error = str(e)
 
         if not sql:
             return {
