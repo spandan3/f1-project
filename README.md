@@ -70,28 +70,29 @@ analysis but deliberately kept out of training.
 
 ## Results
 
-Trained on 2018–2024 and evaluated on the 2025 season, which was held out from training (it is used only to pick the number of boosting rounds):
+Trained on 2018–2024 and evaluated on the 2025 season. 2025 is never trained on, but it was also used for early stopping and for the Optuna hyperparameter search, so treat these as validation scores rather than a pristine test set:
 
 | Metric | Model | Baseline: grid order |
 |--------|------:|------:|
-| NDCG@3 | 0.839 | 0.840 |
-| NDCG@10 | 0.881 | 0.885 |
-| Podium hit rate (top 3) | **0.792** | 0.750 |
-| Spearman ρ | **0.656** | 0.651 |
+| NDCG@3 | 0.836 | 0.840 |
+| NDCG@10 | 0.874 | 0.885 |
+| Podium hit rate (top 3) | **0.778** | 0.750 |
+| Spearman ρ | **0.657** | 0.651 |
 
 Starting position is the strongest single predictor in F1, so "finish where you
-start" is a hard baseline to beat. The model matches it on overall ranking and
-is better at picking the podium, mainly by using recent driver and team form.
+start" is a hard baseline to beat. The model is roughly level with it on overall
+ranking and better at picking the podium, mainly by using recent driver and team form.
 
-> **Data-quality fix:** an earlier version reported NDCG@3 ≈ 0.86. Two problems
+> **Data-quality fix:** an earlier version reported NDCG@3 ≈ 0.86. Three problems
 > inflated that number. The rolling form features sorted races alphabetically
 > within a season instead of by calendar order, so some races "saw" later
-> results. Seven races were also duplicated in the raw data. Both are fixed, and
-> the numbers above come from the corrected pipeline.
+> results. A driver's first race was filled with their average over the whole
+> dataset, future races included. Seven races were also duplicated in the raw
+> data. All three are fixed, and the numbers above come from the corrected pipeline.
 
 ## Run it locally
 
-Requirements: Python 3.10+, Node 20+, and [Git LFS](https://git-lfs.com) (for the
+Requirements: Python 3.10+, Node 20.19+ (or 22.12+), and [Git LFS](https://git-lfs.com) (for the
 chatbot database).
 
 ```bash

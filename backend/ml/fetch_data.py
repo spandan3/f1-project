@@ -9,6 +9,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
+import time
+from datetime import date
 from pathlib import Path
 
 import fastf1
@@ -238,27 +241,51 @@ def _schedule_from_fastf1(year: int) -> list[dict]:
     return races
 
 
+SCHEDULE_TTL_S = 24 * 3600  # how often to re-check the current/next season's calendar
+RETRY_AFTER_FAILURE_S = 15 * 60
+_schedule_memo: dict[int, tuple[float, list[dict]]] = {}
+_schedule_lock = threading.Lock()
+
+
 def get_available_races(year: int) -> list[dict]:
     """
     Get the list of races for a year with round, name and date.
 
-    Tries FastF1 first and saves the result to data/schedules/<year>.json, so the
-    app keeps working offline (or when the FastF1 servers are down) from the
-    bundled schedule files.
+    Reads the bundled data/schedules/<year>.json. Past seasons never change; for the
+    current and future seasons the file is refreshed from FastF1 at most once a day
+    (and not retried for 15 minutes after a failure), so API requests stay fast and
+    work offline.
     """
-    cache_file = SCHEDULE_DIR / f"{year}.json"
-    try:
-        races = _schedule_from_fastf1(year)
-        if races:
-            SCHEDULE_DIR.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(json.dumps(races, indent=2) + "\n", encoding="utf-8")
-            return races
-    except Exception as e:
-        print(f"⚠️ FastF1 schedule unavailable for {year}: {e}", file=sys.stderr)
+    now = time.time()
+    with _schedule_lock:
+        memo = _schedule_memo.get(year)
+        if memo and now < memo[0]:
+            return memo[1]
 
-    if cache_file.exists():
-        return json.loads(cache_file.read_text(encoding="utf-8"))
-    return []
+        cache_file = SCHEDULE_DIR / f"{year}.json"
+        cached = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else []
+        is_past = year < date.today().year
+        if cached and (is_past or now - cache_file.stat().st_mtime < SCHEDULE_TTL_S):
+            _schedule_memo[year] = (now + SCHEDULE_TTL_S, cached)
+            return cached
+
+        try:
+            races = _schedule_from_fastf1(year)
+        except Exception as e:
+            print(f"⚠️ FastF1 schedule unavailable for {year}: {e}", file=sys.stderr)
+            races = []
+
+        # Only overwrite the bundled file with a schedule at least as complete.
+        if races and len(races) >= len(cached):
+            SCHEDULE_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = cache_file.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(races, indent=2) + "\n", encoding="utf-8")
+            tmp.replace(cache_file)
+            _schedule_memo[year] = (now + SCHEDULE_TTL_S, races)
+            return races
+
+        _schedule_memo[year] = (now + RETRY_AFTER_FAILURE_S, cached)
+        return cached
 
 
 if __name__ == "__main__":

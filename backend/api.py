@@ -6,6 +6,7 @@ FastAPI backend for F1 race predictions.
 import logging
 import os
 from datetime import date
+from functools import lru_cache
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
@@ -38,6 +39,12 @@ app.add_middleware(
 
 def _optional_int(value) -> int | None:
     return int(value) if pd.notna(value) else None
+
+
+@lru_cache(maxsize=1)
+def _last_data_year() -> int:
+    """Last season in the feature table (races after it need inference features)."""
+    return int(pd.read_parquet(DEFAULT_FE, columns=["event_year"])["event_year"].max())
 
 
 def format_predictions(df: pd.DataFrame) -> list[dict]:
@@ -110,9 +117,9 @@ def api_predict(
                 race_name = parts[1]
 
         # Check if race exists in features.parquet (completed race)
-        # If not, and it's 2026+, try to build inference features from qualifying
+        # If not, and it's after the training data, try to build inference features from qualifying
         use_inference = False
-        if year and year >= 2026 and race_name and DEFAULT_FE.exists():
+        if year and race_name and DEFAULT_FE.exists() and year > _last_data_year():
             try:
                 df_check = pd.read_parquet(DEFAULT_FE)
                 race_id_check = f"{year}_{race_name}"
@@ -192,6 +199,7 @@ def api_update(
     """
     try:
         result = update_after_race(year, race, retrain=retrain)
+        _last_data_year.cache_clear()
         if not result["ok"]:
             raise HTTPException(
                 status_code=500, detail=f"Update failed at step '{result.get('step')}': {result.get('error')}"

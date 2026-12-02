@@ -59,7 +59,7 @@ def build_features(
     # A re-fetched race can leave repeated rows; keep one row per driver per session.
     dedup_keys = [c for c in ("event_year", "event_name", "session_type", "DriverNumber") if c in res.columns]
     res = res.drop_duplicates(subset=dedup_keys)
-    laps = pd.read_parquet(RAW_LAPS) if RAW_LAPS.exists() else pd.DataFrame()
+    laps = pd.read_parquet(RAW_LAPS).drop_duplicates() if RAW_LAPS.exists() else pd.DataFrame()
 
     # Apply year filters
     if min_year is not None:
@@ -165,12 +165,6 @@ def build_features(
     # === ROLLING AVERAGES (calendar order, previous races only) ===
     print("🔧 Computing rolling averages...")
     df = add_form_features(df)
-
-    # Fill early-season gaps
-    for c in ["driver_last3_avg_finish", "team_last3_avg_finish"]:
-        key = "Driver" if c.startswith("driver") else "TeamName"
-        df[c] = df.groupby(key)[c].transform(lambda s: s.fillna(s.mean()))
-        df[c] = df[c].fillna(df[c].mean())
 
     # === RACE DYNAMICS ===
     df["pos_change"] = df["grid_pos"] - df["finish_pos"]

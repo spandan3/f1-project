@@ -448,4 +448,11 @@ def add_form_features(df: pd.DataFrame) -> pd.DataFrame:
         on=["TeamName", "event_year", "round"],
         how="left",
     )
+    # A driver's/team's first race has no history. Fill with that race's field average
+    # (known before the race) rather than anything computed from later races.
+    for c in ("driver_last3_avg_finish", "team_last3_avg_finish"):
+        race_mean = df.groupby(["event_year", "round"])[c].transform("mean")
+        df[c] = (
+            df[c].fillna(race_mean).fillna(df["finish_pos"].mean() if df[c].isna().all() else df[c].mean())
+        )
     return df.drop(columns=["round"])

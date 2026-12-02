@@ -257,7 +257,11 @@ def build_inference_from_cache(
 
     # === Rolling form from LAST N races ===
     form = _rolling_form_lastN_races(event_year, event_name, n_back=n_hist_races)
-    df = quali.merge(form, on=["Driver", "TeamName", "DriverNumber"], how="left")
+    # Driver form follows the driver and team form follows the team, so car-number
+    # changes or team moves don't drop a driver's history.
+    driver_form = form[["Driver", "driver_last3_avg_finish"]].drop_duplicates("Driver", keep="last")
+    team_form = form[["TeamName", "team_last3_avg_finish"]].drop_duplicates("TeamName", keep="last")
+    df = quali.merge(driver_form, on="Driver", how="left").merge(team_form, on="TeamName", how="left")
 
     # Fill form gaps
     for c in ["driver_last3_avg_finish", "team_last3_avg_finish"]:
