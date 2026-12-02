@@ -3,6 +3,7 @@
 Build feature dataset from raw F1 data.
 Unified pipeline for all years - training and prediction.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,25 +39,24 @@ def build_features(
 ) -> Path:
     """
     Build feature table from all available raw data.
-    
+
     Args:
         output_name: Name for output parquet file
         min_year: Optional minimum year filter
         max_year: Optional maximum year filter
-        
+
     Returns:
         Path to saved features file
     """
     if not RAW_RES.exists():
         raise FileNotFoundError(
-            f"No results data found at {RAW_RES}. "
-            "Run: python -m backend.ml.fetch_data --years 2015-2025"
+            f"No results data found at {RAW_RES}. Run: python -m backend.ml.fetch_data --years 2015-2025"
         )
 
     print("📊 Loading raw data...")
     res = pd.read_parquet(RAW_RES)
     laps = pd.read_parquet(RAW_LAPS) if RAW_LAPS.exists() else pd.DataFrame()
-    
+
     # Apply year filters
     if min_year is not None:
         res = res[res["event_year"] >= min_year]
@@ -66,7 +66,7 @@ def build_features(
         res = res[res["event_year"] <= max_year]
         if not laps.empty:
             laps = laps[laps["event_year"] <= max_year]
-    
+
     print(f"   Years: {res['event_year'].min()} - {res['event_year'].max()}")
     print(f"   Results rows: {len(res):,}")
     print(f"   Laps rows: {len(laps):,}")
@@ -92,45 +92,65 @@ def build_features(
         if q not in quali.columns:
             quali[q] = np.nan
 
-    quali = quali.rename(columns={
-        drv_col: "Driver",
-        team_col: "TeamName",
-        year_col: "event_year",
-        name_col: "event_name",
-        dnum_col: "DriverNumber",
-        pos_col: "QualiPos",
-        grid_col: "GridPosition"
-    })
-    
+    quali = quali.rename(
+        columns={
+            drv_col: "Driver",
+            team_col: "TeamName",
+            year_col: "event_year",
+            name_col: "event_name",
+            dnum_col: "DriverNumber",
+            pos_col: "QualiPos",
+            grid_col: "GridPosition",
+        }
+    )
+
     quali["q1_s"] = quali["Q1"].map(to_seconds)
     quali["q2_s"] = quali["Q2"].map(to_seconds)
     quali["q3_s"] = quali["Q3"].map(to_seconds)
     quali["best_q"] = quali[["q1_s", "q2_s", "q3_s"]].min(axis=1, skipna=True)
-    quali["quali_gap_s"] = quali["best_q"] - quali.groupby(["event_year", "event_name"])["best_q"].transform("min")
+    quali["quali_gap_s"] = quali["best_q"] - quali.groupby(["event_year", "event_name"])["best_q"].transform(
+        "min"
+    )
     quali["quali_pos_final"] = quali["QualiPos"].where(quali["QualiPos"].notna(), quali["GridPosition"])
 
     quali_feat = quali[["DriverNumber", "event_year", "event_name", "quali_pos_final", "quali_gap_s"]].copy()
 
     # === RACE RESULTS ===
     print("🔧 Building race features...")
-    race = res[res[st_col].astype(str) == "R"].copy().rename(columns={
-        drv_col: "Driver",
-        team_col: "TeamName",
-        year_col: "event_year",
-        name_col: "event_name",
-        dnum_col: "DriverNumber",
-        pos_col: "finish_pos",
-        stat_col: "Status",
-        grid_col: "GridPosition"
-    })
+    race = (
+        res[res[st_col].astype(str) == "R"]
+        .copy()
+        .rename(
+            columns={
+                drv_col: "Driver",
+                team_col: "TeamName",
+                year_col: "event_year",
+                name_col: "event_name",
+                dnum_col: "DriverNumber",
+                pos_col: "finish_pos",
+                stat_col: "Status",
+                grid_col: "GridPosition",
+            }
+        )
+    )
 
     # Merge quali into race
     df = pd.merge(
-        race[["DriverNumber", "Driver", "TeamName", "event_year", "event_name", 
-              "finish_pos", "Status", "GridPosition"]],
+        race[
+            [
+                "DriverNumber",
+                "Driver",
+                "TeamName",
+                "event_year",
+                "event_name",
+                "finish_pos",
+                "Status",
+                "GridPosition",
+            ]
+        ],
         quali_feat,
         on=["DriverNumber", "event_year", "event_name"],
-        how="left"
+        how="left",
     )
 
     # Grid position
@@ -143,8 +163,10 @@ def build_features(
 
     # === ROLLING AVERAGES ===
     print("🔧 Computing rolling averages...")
+
     def last3(s):
         return s.shift().rolling(3, min_periods=1).mean()
+
     df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
     df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
 
@@ -157,7 +179,7 @@ def build_features(
     # === RACE DYNAMICS ===
     df["pos_change"] = df["grid_pos"] - df["finish_pos"]
     df["race_id"] = df["event_year"].astype(str) + "_" + df["event_name"].astype(str)
-    
+
     # Total overtakes per race
     overtakes = (
         df.assign(_gain=df["pos_change"].clip(lower=0))
@@ -176,13 +198,19 @@ def build_features(
             laps_sorted = laps.sort_values(["event_year", "event_name", "Driver", "LapNumber"])
             pos_diff = laps_sorted.groupby(["event_year", "event_name", "Driver"])["Position"].diff()
 
-            drv_ov = (pos_diff < 0).groupby(
-                [laps_sorted["event_year"], laps_sorted["event_name"], laps_sorted["Driver"]]
-            ).sum().reset_index(name="driver_overtakes")
+            drv_ov = (
+                (pos_diff < 0)
+                .groupby([laps_sorted["event_year"], laps_sorted["event_name"], laps_sorted["Driver"]])
+                .sum()
+                .reset_index(name="driver_overtakes")
+            )
 
-            drv_be = (pos_diff > 0).groupby(
-                [laps_sorted["event_year"], laps_sorted["event_name"], laps_sorted["Driver"]]
-            ).sum().reset_index(name="driver_times_overtaken")
+            drv_be = (
+                (pos_diff > 0)
+                .groupby([laps_sorted["event_year"], laps_sorted["event_name"], laps_sorted["Driver"]])
+                .sum()
+                .reset_index(name="driver_times_overtaken")
+            )
 
             drv = drv_ov.merge(drv_be, on=["event_year", "event_name", "Driver"], how="outer").fillna(0)
             drv["driver_net_passes"] = drv["driver_overtakes"] - drv["driver_times_overtaken"]
@@ -236,8 +264,16 @@ def build_features(
     df = df.drop(columns=drop_cols, errors="ignore")
 
     feature_cols = [c for c in FEATURE_COLS if c in df.columns]
-    keep = ["race_id", "event_year", "event_name", "Driver", "DriverNumber", "TeamName",
-            "finish_pos", "scored_points"] + feature_cols
+    keep = [
+        "race_id",
+        "event_year",
+        "event_name",
+        "Driver",
+        "DriverNumber",
+        "TeamName",
+        "finish_pos",
+        "scored_points",
+    ] + feature_cols
     out = df[keep].copy()
 
     # NA handling
@@ -250,31 +286,23 @@ def build_features(
     # Save features
     out_path = FE_DIR / output_name
     out.to_parquet(out_path, index=False)
-    
+
     n_races = out["race_id"].nunique()
     n_years = out["event_year"].nunique()
-    
+
     print(f"\n✅ Saved features → {out_path}")
     print(f"   Rows: {len(out):,} | Races: {n_races} | Years: {n_years} | Features: {len(feature_cols)}")
-    
+
     return out_path
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build F1 prediction features")
     parser.add_argument(
-        "--output", type=str, default="features.parquet",
-        help="Output filename (default: features.parquet)"
+        "--output", type=str, default="features.parquet", help="Output filename (default: features.parquet)"
     )
-    parser.add_argument(
-        "--min-year", type=int, default=None,
-        help="Minimum year to include"
-    )
-    parser.add_argument(
-        "--max-year", type=int, default=None,
-        help="Maximum year to include"
-    )
+    parser.add_argument("--min-year", type=int, default=None, help="Minimum year to include")
+    parser.add_argument("--max-year", type=int, default=None, help="Maximum year to include")
     args = parser.parse_args()
-    
-    build_features(args.output, args.min_year, args.max_year)
 
+    build_features(args.output, args.min_year, args.max_year)

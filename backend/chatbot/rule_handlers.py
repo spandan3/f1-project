@@ -2,6 +2,7 @@
 Rule-based query handlers for common F1 questions.
 These are fast, accurate, and don't require LLM calls.
 """
+
 import re
 
 # Common intent patterns
@@ -73,17 +74,17 @@ INTENT_PATTERNS = {
 def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
     """
     Extract year and race name from question.
-    
+
     Args:
         question: Natural language question
-        
+
     Returns:
         Tuple of (year, race_name) or (None, None) if not found
     """
     # Extract year (4 digits)
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     # Extract race name (common GPs)
     race_patterns = [
         r"Monaco\s+Grand\s+Prix",
@@ -99,7 +100,7 @@ def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
         r"Singapore\s+Grand\s+Prix",
         r"Singapore",
     ]
-    
+
     race_name = None
     for pattern in race_patterns:
         match = re.search(pattern, question, re.IGNORECASE)
@@ -119,27 +120,27 @@ def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
             elif race_name.lower() == "singapore":
                 race_name = "Singapore Grand Prix"
             break
-    
+
     return year, race_name
 
 
 def handle_fastest_lap(question: str) -> str | None:
     """
     Generate SQL for fastest lap queries.
-    
+
     Example: "Who had the fastest lap in Monaco 2023?"
-    
+
     Note: SQL uses string formatting but is validated before execution.
     The chatbot.execute_query() method will validate the SQL is read-only.
     """
     year, race_name = extract_year_and_race(question)
-    
+
     if not year or not race_name:
         return None  # Cannot handle without year and race
-    
+
     # Escape single quotes in race name (SQL injection prevention)
     race_name_escaped = race_name.replace("'", "''")
-    
+
     # Query for fastest lap in race session
     sql = f"""
     SELECT 
@@ -159,23 +160,23 @@ def handle_fastest_lap(question: str) -> str | None:
     ORDER BY FastestLapTime ASC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_race_winner(question: str) -> str | None:
     """
     Generate SQL for race winner queries.
-    
+
     Example: "Who won the Bahrain Grand Prix in 2024?"
     """
     year, race_name = extract_year_and_race(question)
-    
+
     if not year or not race_name:
         return None
-    
+
     race_name_escaped = race_name.replace("'", "''")
-    
+
     sql = f"""
     SELECT 
         Driver,
@@ -190,23 +191,23 @@ def handle_race_winner(question: str) -> str | None:
         AND Position = 1
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_pole_position(question: str) -> str | None:
     """
     Generate SQL for pole position queries.
-    
+
     Example: "Who got pole position in Monaco 2023?"
     """
     year, race_name = extract_year_and_race(question)
-    
+
     if not year or not race_name:
         return None
-    
+
     race_name_escaped = race_name.replace("'", "''")
-    
+
     sql = f"""
     SELECT 
         Driver,
@@ -221,22 +222,22 @@ def handle_pole_position(question: str) -> str | None:
         AND Position = 1
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_team_points(question: str) -> str | None:
     """
     Generate SQL for team points queries.
-    
+
     Example: "Which team scored the most points in 2022?"
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     # Check if Points column exists, otherwise we can't answer
     # For now, return a query that would work if Points exists
     sql = f"""
@@ -251,22 +252,22 @@ def handle_team_points(question: str) -> str | None:
     ORDER BY TotalPoints DESC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_most_wins(question: str) -> str | None:
     """
     Generate SQL for "who won most races" queries.
-    
+
     Example: "Who won most races in 2023?"
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     sql = f"""
     SELECT 
         Driver,
@@ -280,22 +281,22 @@ def handle_most_wins(question: str) -> str | None:
     ORDER BY Wins DESC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_best_driver(question: str) -> str | None:
     """
     Generate SQL for "best driver" queries (most points).
-    
+
     Example: "Who was the best driver in 2023?"
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     sql = f"""
     SELECT 
         Driver,
@@ -309,22 +310,22 @@ def handle_best_driver(question: str) -> str | None:
     ORDER BY TotalPoints DESC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_most_poles(question: str) -> str | None:
     """
     Generate SQL for "most pole positions" queries.
-    
+
     Example: "Who had the most pole positions in 2023?"
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     sql = f"""
     SELECT 
         Driver,
@@ -338,24 +339,24 @@ def handle_most_poles(question: str) -> str | None:
     ORDER BY Poles DESC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_worst_driver(question: str) -> str | None:
     """
     Generate SQL for "worst driver" queries - converts to objective metrics.
-    
+
     Examples:
     - "Who was the worst driver in 2023?" → Driver with fewest points
     - "Who had the least points in 2023?" → Driver with fewest points
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     # Convert "worst" to "fewest points" (objective metric)
     sql = f"""
     SELECT 
@@ -371,25 +372,25 @@ def handle_worst_driver(question: str) -> str | None:
     ORDER BY TotalPoints ASC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def handle_championship(question: str) -> str | None:
     """
     Generate SQL for championship queries - driver with most points in a year.
-    
+
     Examples:
     - "Who won the 2025 championship?" → Driver with most points in 2025
     - "Who was the 2023 champion?" → Driver with most points in 2023
     - "2024 championship winner" → Driver with most points in 2024
     """
-    year_match = re.search(r'\b(20\d{2})\b', question)
+    year_match = re.search(r"\b(20\d{2})\b", question)
     year = int(year_match.group(1)) if year_match else None
-    
+
     if not year:
         return None
-    
+
     # Championship = Driver with most points across all races in the year
     sql = f"""
     SELECT 
@@ -406,42 +407,42 @@ def handle_championship(question: str) -> str | None:
     ORDER BY TotalPoints DESC
     LIMIT 1
     """
-    
+
     return sql.strip()
 
 
 def detect_intent(question: str) -> str | None:
     """
     Detect query intent from question.
-    
+
     Args:
         question: Natural language question
-        
+
     Returns:
         Intent name (e.g., "fastest_lap") or None
     """
     question_lower = question.lower()
-    
+
     for intent, patterns in INTENT_PATTERNS.items():
         for pattern in patterns:
             if re.search(pattern, question_lower):
                 return intent
-    
+
     return None
 
 
 def get_rule_based_sql(question: str) -> str | None:
     """
     Try to generate SQL using rule-based handlers.
-    
+
     Args:
         question: Natural language question
-        
+
     Returns:
         SQL query string or None if no rule matches
     """
     intent = detect_intent(question)
-    
+
     if intent == "fastest_lap":
         return handle_fastest_lap(question)
     elif intent == "race_winner":
@@ -460,6 +461,5 @@ def get_rule_based_sql(question: str) -> str | None:
         return handle_worst_driver(question)
     elif intent == "championship":
         return handle_championship(question)
-    
-    return None
 
+    return None

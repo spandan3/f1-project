@@ -27,15 +27,17 @@ def test_spearman_is_plus_and_minus_one_at_the_extremes():
 
 
 def test_evaluate_group_counts_podium_hits():
-    g = pd.DataFrame({
-        "race_id": ["2024_Test GP"] * 4,
-        "event_year": [2024] * 4,
-        "event_name": ["Test GP"] * 4,
-        "Driver": ["AAA", "BBB", "CCC", "DDD"],
-        "score": [4.0, 3.0, 2.0, 1.0],
-        "pred_rank": [1, 2, 3, 4],
-        "finish_pos": [1, 2, 4, 3],
-    })
+    g = pd.DataFrame(
+        {
+            "race_id": ["2024_Test GP"] * 4,
+            "event_year": [2024] * 4,
+            "event_name": ["Test GP"] * 4,
+            "Driver": ["AAA", "BBB", "CCC", "DDD"],
+            "score": [4.0, 3.0, 2.0, 1.0],
+            "pred_rank": [1, 2, 3, 4],
+            "finish_pos": [1, 2, 4, 3],
+        }
+    )
     m = evaluate_group(g)
     assert m["top3_hit"] == pytest.approx(2 / 3)
     assert 0 < m["ndcg@3"] < 1

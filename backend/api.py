@@ -2,6 +2,7 @@
 """
 FastAPI backend for F1 race predictions.
 """
+
 import logging
 import os
 
@@ -44,15 +45,17 @@ def format_predictions(df: pd.DataFrame) -> list[dict]:
     rows = []
     for _, row in df.iterrows():
         finish = _optional_int(row["finish_pos"]) if has_finish else None
-        rows.append({
-            "pred_pos": int(row["pred_rank"]),
-            "driver": row["Driver"],
-            "constructor": row["TeamName"],
-            "grid_pos": _optional_int(row.get("grid_pos")) or 0,
-            "pred_score": float(row["score"]),
-            "actual_pos": finish,
-            "finish_pos": finish,
-        })
+        rows.append(
+            {
+                "pred_pos": int(row["pred_rank"]),
+                "driver": row["Driver"],
+                "constructor": row["TeamName"],
+                "grid_pos": _optional_int(row.get("grid_pos")) or 0,
+                "pred_score": float(row["score"]),
+                "actual_pos": finish,
+                "finish_pos": finish,
+            }
+        )
     return rows
 
 
@@ -84,7 +87,7 @@ def api_predict(
 ):
     """
     Generate race predictions.
-    
+
     Returns predicted finishing order with metrics if actual results are available.
     Can filter by year+round or by race_id.
     """
@@ -95,19 +98,16 @@ def api_predict(
             races = get_available_races(year)
             race_match = next((r for r in races if r.get("round") == round), None)
             if not race_match:
-                raise HTTPException(
-                    status_code=404, 
-                    detail=f"Race round {round} not found for year {year}"
-                )
-            race_name = race_match['race_name']
+                raise HTTPException(status_code=404, detail=f"Race round {round} not found for year {year}")
+            race_name = race_match["race_name"]
             race_id = f"{year}_{race_name}"
         elif race_id:
             # Extract race name from race_id
-            parts = race_id.split('_', 1)
+            parts = race_id.split("_", 1)
             if len(parts) == 2:
                 year = int(parts[0])
                 race_name = parts[1]
-        
+
         # Check if race exists in features.parquet (completed race)
         # If not, and it's 2026+, try to build inference features from qualifying
         use_inference = False
@@ -115,15 +115,12 @@ def api_predict(
             try:
                 df_check = pd.read_parquet(DEFAULT_FE)
                 race_id_check = f"{year}_{race_name}"
-                if race_id_check not in df_check['race_id'].values:
+                if race_id_check not in df_check["race_id"].values:
                     # Race not in completed data, try to build inference features
                     try:
                         logger.info("Building inference features for %s %s", year, race_name)
                         inference_path = build_inference_from_cache(
-                            event_year=year,
-                            event_name=race_name,
-                            n_hist_races=6,
-                            use_practice=False
+                            event_year=year, event_name=race_name, n_hist_races=6, use_practice=False
                         )
                         fe_path = str(inference_path)
                         use_inference = True
@@ -132,10 +129,12 @@ def api_predict(
                         logger.warning("Could not build inference features: %s", e)
             except Exception:
                 pass
-        
+
         race_ids = [race_id] if race_id else None
-        df, metrics = predict(race_ids=race_ids, year=year, fe_path=fe_path if use_inference else None, save_csv=False)
-        
+        df, metrics = predict(
+            race_ids=race_ids, year=year, fe_path=fe_path if use_inference else None, save_csv=False
+        )
+
         # Extract race info from first row if available
         race_info = {}
         if len(df) > 0:
@@ -150,7 +149,7 @@ def api_predict(
                 race_match = next((r for r in races if r.get("race_name") == race_info["race_name"]), None)
                 if race_match:
                     race_info["round"] = race_match.get("round")
-        
+
         return {
             **race_info,
             "predictions": format_predictions(df),
@@ -165,8 +164,7 @@ def api_predict(
     except KeyError as e:
         # Handle missing columns gracefully (e.g., finish_pos for pre-race predictions)
         raise HTTPException(
-            status_code=500, 
-            detail=f"Missing required column: {str(e)}. This may indicate incomplete data."
+            status_code=500, detail=f"Missing required column: {str(e)}. This may indicate incomplete data."
         )
     except Exception as e:
         logger.exception("Error in /predict")
@@ -188,15 +186,14 @@ def api_update(
 ):
     """
     Update after a race completes.
-    
+
     Fetches new race data, rebuilds features, and optionally retrains the model.
     """
     try:
         result = update_after_race(year, race, retrain=retrain)
         if not result["ok"]:
             raise HTTPException(
-                status_code=500,
-                detail=f"Update failed at step '{result.get('step')}': {result.get('error')}"
+                status_code=500, detail=f"Update failed at step '{result.get('step')}': {result.get('error')}"
             )
         return result
     except Exception as e:
@@ -209,25 +206,25 @@ def status():
     model_exists = MODEL.exists()
     meta_exists = META.exists()
     features_exist = DEFAULT_FE.exists()
-    
+
     info = {
         "status": "ready" if (model_exists and meta_exists and features_exist) else "setup_required",
         "model_exists": model_exists and meta_exists,
         "features_exist": features_exist,
         "available_years": [],
     }
-    
+
     if features_exist:
         try:
             df = pd.read_parquet(DEFAULT_FE)
-            available_years = sorted(df['event_year'].unique().tolist())
+            available_years = sorted(df["event_year"].unique().tolist())
             info["available_years"] = [int(y) for y in available_years]
             info["data_years"] = f"{df['event_year'].min()}-{df['event_year'].max()}"
             info["total_races"] = df["race_id"].nunique()
             info["total_rows"] = len(df)
         except Exception:
             pass
-    
+
     return info
 
 
@@ -239,11 +236,11 @@ def prepare_race(
 ):
     """
     Prepare a race for prediction by fetching qualifying data and building features.
-    
+
     This endpoint:
     1. Fetches qualifying (Q) and race (R) session data from FastF1
     2. Optionally builds inference features for pre-race prediction
-    
+
     Use this before calling /predict for upcoming races.
     """
     try:
@@ -252,9 +249,9 @@ def prepare_race(
         # For pre-race predictions, we only need qualifying (Q), not race (R)
         # This only fetches the specific race's qualifying data, not other races
         fetch_result = fetch_single_race(year, race, require_race=False)
-        
+
         if not fetch_result.get("ok"):
-            error_msg = fetch_result.get('error', 'Unknown error')
+            error_msg = fetch_result.get("error", "Unknown error")
             # Provide more helpful error message
             if "not been loaded" in error_msg or "Session.load" in error_msg:
                 error_msg = (
@@ -264,11 +261,8 @@ def prepare_race(
                     f"(3) There's a network issue. "
                     f"Try again in a few minutes after qualifying completes."
                 )
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to fetch qualifying data: {error_msg}"
-            )
-        
+            raise HTTPException(status_code=500, detail=f"Failed to fetch qualifying data: {error_msg}")
+
         result = {
             "ok": True,
             "year": year,
@@ -278,16 +272,13 @@ def prepare_race(
             "results_added": fetch_result.get("results_added", 0),
             "weather_added": fetch_result.get("weather_added", 0),
         }
-        
+
         # Step 2: Build inference features if requested
         if build_features:
             try:
                 logger.info("Building inference features for %s %s", year, race)
                 inference_path = build_inference_from_cache(
-                    event_year=year,
-                    event_name=race,
-                    n_hist_races=6,
-                    use_practice=False
+                    event_year=year, event_name=race, n_hist_races=6, use_practice=False
                 )
                 result["features_built"] = True
                 result["features_path"] = str(inference_path)
@@ -295,9 +286,9 @@ def prepare_race(
                 result["features_built"] = False
                 result["features_error"] = str(e)
                 # Don't fail completely - data is fetched, features can be built later
-        
+
         return result
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -307,16 +298,17 @@ def prepare_race(
 @app.post("/chat")
 def chat(
     question: str = Query(..., description="Natural language question about F1 data"),
-    use_llm: bool = Query(True, description="Whether to use LLM fallback if rule-based fails")
+    use_llm: bool = Query(True, description="Whether to use LLM fallback if rule-based fails"),
 ):
     """
     Chatbot endpoint: Answer questions about F1 data.
-    
+
     Uses rule-based handlers for common queries, falls back to LLM (Ollama) for arbitrary questions.
     All queries are executed as read-only SQL against the local database.
     """
     try:
         from .chatbot import ask_question
+
         response = ask_question(question, use_llm=use_llm)
         return response
     except Exception as e:

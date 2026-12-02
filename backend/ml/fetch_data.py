@@ -3,6 +3,7 @@
 Fetch raw F1 data from FastF1 API.
 Supports fetching multiple years for training or single races for updates.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,17 +23,17 @@ fastf1.Cache.enable_cache(str(CACHE_DIR))
 def fetch_years(start_year: int, end_year: int, events: list[str] | None = None) -> dict:
     """
     Fetch raw F1 data for a range of years.
-    
+
     Args:
         start_year: First year to fetch (e.g., 2015)
         end_year: Last year to fetch (e.g., 2025)
         events: Optional list of specific GP names to fetch (default: all)
-        
+
     Returns:
         Dict with counts of rows fetched
     """
     laps_all, res_all, wx_all = [], [], []
-    
+
     for year in range(start_year, end_year + 1):
         try:
             cal = fastf1.get_event_schedule(year)
@@ -40,56 +41,56 @@ def fetch_years(start_year: int, end_year: int, events: list[str] | None = None)
         except Exception as e:
             print(f"⚠️ Could not get {year} schedule: {e}")
             continue
-        
+
         print(f"\n📅 {year}: {len(event_names)} events")
-        
+
         for gp in event_names:
             for kind in ["Q", "R"]:
                 try:
                     s = fastf1.get_session(year, gp, kind)
                     s.load()
-                    
+
                     # Laps
                     laps = s.laps.copy()
                     laps["event_year"] = year
                     laps["event_name"] = s.event["EventName"]
                     laps["session_type"] = kind
                     laps_all.append(laps)
-                    
+
                     # Results
                     res = s.results.copy()
                     res["event_year"] = year
                     res["event_name"] = s.event["EventName"]
                     res["session_type"] = kind
                     res_all.append(res)
-                    
+
                     # Weather
                     wx = s.weather_data.copy()
                     wx["event_year"] = year
                     wx["event_name"] = s.event["EventName"]
                     wx["session_type"] = kind
                     wx_all.append(wx)
-                    
+
                     print(f"   ✓ {gp} {kind}")
-                    
+
                 except Exception as e:
                     print(f"   ✗ {gp} {kind}: {e}", file=sys.stderr)
 
     # Save to parquet
     stats = {"laps": 0, "results": 0, "weather": 0}
-    
+
     if laps_all:
         df = pd.concat(laps_all, ignore_index=True)
         df.to_parquet(RAW_DIR / "laps.parquet", index=False)
         stats["laps"] = len(df)
         print(f"\n✅ Saved laps: {len(df):,} rows")
-        
+
     if res_all:
         df = pd.concat(res_all, ignore_index=True)
         df.to_parquet(RAW_DIR / "results.parquet", index=False)
         stats["results"] = len(df)
         print(f"✅ Saved results: {len(df):,} rows")
-        
+
     if wx_all:
         df = pd.concat(wx_all, ignore_index=True)
         df.to_parquet(RAW_DIR / "weather.parquet", index=False)
@@ -104,86 +105,83 @@ def fetch_single_race(year: int, event_name: str, require_race: bool = False) ->
     """
     Fetch a single race and APPEND to existing data files.
     Used for rolling updates after each 2026 race.
-    
+
     Args:
         year: Race year
         event_name: Exact GP name (e.g., "Bahrain Grand Prix")
         require_race: If True, race session (R) is required. If False, only qualifying (Q) is needed.
-        
+
     Returns:
         Dict with status
     """
     print(f"\n🏎️ Fetching {year} {event_name}...")
-    
+
     new_laps, new_res, new_wx = [], [], []
     sessions_to_fetch = ["Q", "R"] if require_race else ["Q"]
     errors = []
-    
+
     for kind in sessions_to_fetch:
         try:
             s = fastf1.get_session(year, event_name, kind)
             # Check if session exists before loading
             if not s:
                 raise ValueError(f"Session {kind} does not exist for {year} {event_name}")
-            
+
             # Load session data
             s.load()
-            
+
             # Verify data was loaded
             if s.results is None or len(s.results) == 0:
                 raise ValueError(f"Session {kind} loaded but contains no results data")
-            
+
             # Laps
             laps = s.laps.copy()
             laps["event_year"] = year
             laps["event_name"] = s.event["EventName"]
             laps["session_type"] = kind
             new_laps.append(laps)
-            
+
             # Results
             res = s.results.copy()
             res["event_year"] = year
             res["event_name"] = s.event["EventName"]
             res["session_type"] = kind
             new_res.append(res)
-            
+
             # Weather
             wx = s.weather_data.copy()
             wx["event_year"] = year
             wx["event_name"] = s.event["EventName"]
             wx["session_type"] = kind
             new_wx.append(wx)
-            
+
             print(f"   ✓ {kind} session loaded")
-            
+
         except Exception as e:
             error_msg = str(e)
             print(f"   ✗ {kind}: {error_msg}", file=sys.stderr)
             errors.append(f"{kind}: {error_msg}")
-            
+
             # If qualifying fails, we can't proceed (required for predictions)
             if kind == "Q":
                 return {
-                    "ok": False, 
-                    "error": f"Qualifying session not available: {error_msg}. Make sure qualifying has completed and data is available on FastF1."
+                    "ok": False,
+                    "error": f"Qualifying session not available: {error_msg}. Make sure qualifying has completed and data is available on FastF1.",
                 }
             # If race fails but we don't require it, continue (for pre-race predictions)
             elif kind == "R" and not require_race:
                 print("   ⚠️  Race session not available yet (expected for pre-race predictions)")
                 continue
-    
+
     # Check if we got at least qualifying data
     if not new_res:
-        return {
-            "ok": False,
-            "error": f"No session data retrieved. Errors: {'; '.join(errors)}"
-        }
+        return {"ok": False, "error": f"No session data retrieved. Errors: {'; '.join(errors)}"}
 
     # Append to existing files
     laps_path = RAW_DIR / "laps.parquet"
     res_path = RAW_DIR / "results.parquet"
     wx_path = RAW_DIR / "weather.parquet"
-    
+
     # Helper to append
     def append_parquet(path: Path, new_data: list):
         if new_data:
@@ -191,8 +189,7 @@ def fetch_single_race(year: int, event_name: str, require_race: bool = False) ->
             if path.exists():
                 existing = pd.read_parquet(path)
                 # Remove any existing rows for this race (in case of re-fetch)
-                mask = ~((existing["event_year"] == year) & 
-                        (existing["event_name"] == event_name))
+                mask = ~((existing["event_year"] == year) & (existing["event_name"] == event_name))
                 existing = existing[mask]
                 combined = pd.concat([existing, new_df], ignore_index=True)
             else:
@@ -200,20 +197,20 @@ def fetch_single_race(year: int, event_name: str, require_race: bool = False) ->
             combined.to_parquet(path, index=False)
             return len(new_df)
         return 0
-    
+
     laps_added = append_parquet(laps_path, new_laps)
     res_added = append_parquet(res_path, new_res)
     wx_added = append_parquet(wx_path, new_wx)
-    
+
     print(f"✅ Added {res_added} result rows, {laps_added} lap rows, {wx_added} weather rows")
-    
+
     return {
         "ok": True,
         "year": year,
         "event": event_name,
         "laps_added": laps_added,
         "results_added": res_added,
-        "weather_added": wx_added
+        "weather_added": wx_added,
     }
 
 
@@ -231,11 +228,13 @@ def _schedule_from_fastf1(year: int) -> list[dict]:
         round_num = row.get("RoundNumber")
         round_num = int(round_num) if pd.notna(round_num) and int(round_num) >= 1 else len(races) + 1
         event_date = row.get("EventDate")
-        races.append({
-            "round": round_num,
-            "race_name": event_name,
-            "date": str(event_date) if pd.notna(event_date) else "",
-        })
+        races.append(
+            {
+                "round": round_num,
+                "race_name": event_name,
+                "date": str(event_date) if pd.notna(event_date) else "",
+            }
+        )
     return races
 
 
@@ -265,15 +264,13 @@ def get_available_races(year: int) -> list[dict]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch F1 data from FastF1 API")
     parser.add_argument(
-        "--years", type=str, default="2015-2025",
-        help="Year range to fetch (e.g., '2015-2025' or '2024')"
+        "--years", type=str, default="2015-2025", help="Year range to fetch (e.g., '2015-2025' or '2024')"
     )
     parser.add_argument(
-        "--race", type=str, default=None,
-        help="Fetch single race (e.g., '2026_Bahrain Grand Prix')"
+        "--race", type=str, default=None, help="Fetch single race (e.g., '2026_Bahrain Grand Prix')"
     )
     args = parser.parse_args()
-    
+
     if args.race:
         # Single race mode
         parts = args.race.split("_", 1)
@@ -289,4 +286,3 @@ if __name__ == "__main__":
         else:
             start = end = int(args.years)
         fetch_years(start, end)
-

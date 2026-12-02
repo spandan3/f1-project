@@ -3,6 +3,7 @@
 Run predictions using trained LightGBM ranking model.
 Supports filtering by year and race_id, outputs predictions and metrics.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,9 +53,9 @@ def evaluate_group(g: pd.DataFrame) -> dict:
     # Same formula as trainer.py: max_pos - finish_pos + 1
     finish_pos = pd.to_numeric(g["finish_pos"], errors="coerce").values
     max_pos = max(finish_pos[~pd.isna(finish_pos)]) if len(finish_pos[~pd.isna(finish_pos)]) > 0 else 20
-    rel = (max_pos - finish_pos + 1)
+    rel = max_pos - finish_pos + 1
     rel = np.nan_to_num(rel, nan=0.0)  # Handle NaN
-    
+
     scores = g["score"].values
 
     true_rank = g["finish_pos"].rank(method="min").values
@@ -91,27 +92,22 @@ def predict(
 ) -> tuple[pd.DataFrame, dict | None]:
     """
     Run predictions and return results.
-    
+
     Args:
         race_ids: Optional list of race_ids to filter
         year: Optional year to filter
         fe_path: Optional custom features file path
         save_csv: Whether to save CSV output files
-        
+
     Returns:
         Tuple of (predictions DataFrame, metrics dict or None)
     """
     # Load features + model
     FE = Path(fe_path) if fe_path else DEFAULT_FE
     if not FE.exists():
-        raise FileNotFoundError(
-            f"Features file not found: {FE}. "
-            "Run: python -m backend.ml.build_features"
-        )
+        raise FileNotFoundError(f"Features file not found: {FE}. Run: python -m backend.ml.build_features")
     if not MODEL.exists() or not META.exists():
-        raise FileNotFoundError(
-            "Model not found. Run: python -m backend.ml.trainer"
-        )
+        raise FileNotFoundError("Model not found. Run: python -m backend.ml.trainer")
 
     df = pd.read_parquet(FE)
     meta = joblib.load(META)
@@ -148,13 +144,12 @@ def predict(
     df["pred_rank"] = df.groupby("race_id")["score"].rank(ascending=False, method="first")
 
     # Output columns (finish_pos may not exist for pre-race predictions)
-    cols = ["race_id", "event_year", "event_name", "Driver", "TeamName", 
-            "grid_pos", "pred_rank", "score"]
+    cols = ["race_id", "event_year", "event_name", "Driver", "TeamName", "grid_pos", "pred_rank", "score"]
     # Only add finish_pos if it exists (for completed races)
     if "finish_pos" in df.columns:
         cols.append("finish_pos")
     cols = [c for c in cols if c in df.columns]
-    
+
     result_df = df[cols].copy()
 
     # Compute metrics if we have actual results
@@ -175,10 +170,11 @@ def predict(
                 "top3_hit": float(summary["top3_hit"]),
                 "spearman_rho": float(summary["spearman_rho"]),
             }
-            
+
             if save_csv:
                 out_metrics = OUT_DIR / (
-                    "metrics_all.csv" if not scope 
+                    "metrics_all.csv"
+                    if not scope
                     else f"metrics_{'_'.join(s.replace(' ', '_') for s in scope)}.csv"
                 )
                 met_df.to_csv(out_metrics, index=False)
@@ -187,7 +183,8 @@ def predict(
     # Save predictions
     if save_csv:
         out_pred = OUT_DIR / (
-            "predictions_all.csv" if not scope 
+            "predictions_all.csv"
+            if not scope
             else f"predictions_{'_'.join(s.replace(' ', '_') for s in scope)}.csv"
         )
         result_df.to_csv(out_pred, index=False)
@@ -202,7 +199,7 @@ def main(race_ids: list[str] | None, year: int | None, fe_path: str | None):
 
     # Print table
     print("\n=== Predictions ===")
-    with pd.option_context('display.max_rows', 50, 'display.max_columns', None):
+    with pd.option_context("display.max_rows", 50, "display.max_columns", None):
         print(result_df.to_string(index=False))
 
     # Print metrics summary
@@ -220,16 +217,9 @@ def main(race_ids: list[str] | None, year: int | None, fe_path: str | None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run F1 race predictions")
     parser.add_argument(
-        "--race-id", nargs="*", default=None,
-        help="One or more race_ids (e.g., 2025_Bahrain Grand Prix)"
+        "--race-id", nargs="*", default=None, help="One or more race_ids (e.g., 2025_Bahrain Grand Prix)"
     )
-    parser.add_argument(
-        "--year", type=int, default=None,
-        help="Filter by year (e.g., 2025)"
-    )
-    parser.add_argument(
-        "--fe-path", type=str, default=None,
-        help="Path to features parquet file"
-    )
+    parser.add_argument("--year", type=int, default=None, help="Filter by year (e.g., 2025)")
+    parser.add_argument("--fe-path", type=str, default=None, help="Path to features parquet file")
     args = parser.parse_args()
     main(args.race_id, args.year, args.fe_path)

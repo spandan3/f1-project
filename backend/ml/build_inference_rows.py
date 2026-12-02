@@ -3,6 +3,7 @@
 Build pre-race inference feature table using ONLY pre-race info.
 Loads sessions directly from FastF1's on-disk cache.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,7 +31,7 @@ fastf1.Cache.enable_cache(str(CACHE_DIR))
 def _normalize_results(df: pd.DataFrame, year: int, event_name: str, session_type: str) -> pd.DataFrame:
     """
     Build a fresh, de-duplicated results frame with a consistent schema.
-    
+
     Priority rules:
         Driver: Driver > Abbreviation > DriverId
         Team: TeamName > Team
@@ -43,16 +44,18 @@ def _normalize_results(df: pd.DataFrame, year: int, event_name: str, session_typ
                 return src[c]
         return pd.Series([np.nan] * len(src))
 
-    out = pd.DataFrame({
-        "Driver": pick("Driver", "Abbreviation", "DriverId"),
-        "TeamName": pick("TeamName", "Team"),
-        "DriverNumber": pick("DriverNumber"),
-        "Position": pick("Position"),
-        "GridPosition": pick("GridPosition"),
-        "Q1": pick("Q1"),
-        "Q2": pick("Q2"),
-        "Q3": pick("Q3"),
-    })
+    out = pd.DataFrame(
+        {
+            "Driver": pick("Driver", "Abbreviation", "DriverId"),
+            "TeamName": pick("TeamName", "Team"),
+            "DriverNumber": pick("DriverNumber"),
+            "Position": pick("Position"),
+            "GridPosition": pick("GridPosition"),
+            "Q1": pick("Q1"),
+            "Q2": pick("Q2"),
+            "Q3": pick("Q3"),
+        }
+    )
 
     out["event_year"] = year
     out["event_name"] = event_name
@@ -96,7 +99,7 @@ def _event_list_upto(year: int, event_name: str, n_back: int = 6) -> list[tuple[
             if len(lst) >= n_back:
                 break
         py -= 1
-        
+
     return lst[:n_back]
 
 
@@ -107,8 +110,8 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
     """
     events = _event_list_upto(year, event_name, n_back=n_back)
     rows = []
-    
-    for (yy, en) in events:
+
+    for yy, en in events:
         try:
             r = fastf1.get_session(yy, en, "R")
             r.load()
@@ -116,10 +119,11 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
             rows.append(res[["Driver", "TeamName", "DriverNumber", "event_year", "event_name", "Position"]])
         except Exception:
             continue
-            
+
     if not rows:
-        return pd.DataFrame(columns=["Driver", "TeamName", "DriverNumber", 
-                                      "driver_last3_avg_finish", "team_last3_avg_finish"])
+        return pd.DataFrame(
+            columns=["Driver", "TeamName", "DriverNumber", "driver_last3_avg_finish", "team_last3_avg_finish"]
+        )
 
     df = pd.concat(rows, ignore_index=True)
     df["finish_pos"] = pd.to_numeric(df["Position"], errors="coerce")
@@ -127,6 +131,7 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
 
     def last3(s):
         return s.shift().rolling(3, min_periods=1).mean()
+
     df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
     df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
 
@@ -142,7 +147,7 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
 def _practice_features(year: int, event_name: str) -> pd.DataFrame:
     """
     Extract practice session features (FP2, FP3).
-    
+
     Returns:
         DataFrame with best lap times from practice sessions
     """
@@ -178,7 +183,7 @@ def _practice_features(year: int, event_name: str) -> pd.DataFrame:
 
     out["mean_best_lap_practice_s"] = out[["best_fp2_s", "best_fp3_s"]].mean(axis=1, skipna=True)
     out["Driver"] = out["Driver"].astype(str)
-    
+
     return out[["Driver", "best_fp2_s", "best_fp3_s", "mean_best_lap_practice_s"]]
 
 
@@ -201,18 +206,18 @@ def build_inference_from_cache(
     event_name: str,
     n_hist_races: int = 6,
     use_practice: bool = False,
-    forecast_csv: str | None = None
+    forecast_csv: str | None = None,
 ) -> Path:
     """
     Build pre-race inference features from cached FastF1 data.
-    
+
     Args:
         event_year: Year of the target race
         event_name: Name of the target race event
         n_hist_races: Number of historical races for rolling form
         use_practice: Whether to include FP2/FP3 features
         forecast_csv: Optional path to weather forecast CSV
-        
+
     Returns:
         Path to saved inference parquet file
     """
@@ -226,18 +231,19 @@ def build_inference_from_cache(
     for qcol in ["Q1", "Q2", "Q3"]:
         if qcol not in quali.columns:
             quali[qcol] = np.nan
-            
+
     quali["q1_s"] = quali["Q1"].map(to_seconds)
     quali["q2_s"] = quali["Q2"].map(to_seconds)
     quali["q3_s"] = quali["Q3"].map(to_seconds)
     quali["best_q"] = quali[["q1_s", "q2_s", "q3_s"]].min(axis=1, skipna=True)
     pole = quali.groupby(["event_year", "event_name"])["best_q"].transform("min")
     quali["quali_gap_s"] = (quali["best_q"] - pole).fillna(0.0)
-    
+
     # Grid position pre-race = Quali Position (penalties unknown)
     quali["grid_pos"] = pd.to_numeric(quali["Position"], errors="coerce")
-    quali.loc[quali["grid_pos"].isna() & quali["GridPosition"].notna(), "grid_pos"] = \
-        pd.to_numeric(quali["GridPosition"], errors="coerce")
+    quali.loc[quali["grid_pos"].isna() & quali["GridPosition"].notna(), "grid_pos"] = pd.to_numeric(
+        quali["GridPosition"], errors="coerce"
+    )
     quali["grid_quali_diff"] = 0.0  # Unknown pre-race
 
     # === Rolling form from LAST N races ===
@@ -248,8 +254,12 @@ def build_inference_from_cache(
     for c in ["driver_last3_avg_finish", "team_last3_avg_finish"]:
         if c not in df.columns:
             df[c] = np.nan
-    df["driver_last3_avg_finish"] = df.groupby("Driver")["driver_last3_avg_finish"].transform(lambda s: s.fillna(s.mean()))
-    df["team_last3_avg_finish"] = df.groupby("TeamName")["team_last3_avg_finish"].transform(lambda s: s.fillna(s.mean()))
+    df["driver_last3_avg_finish"] = df.groupby("Driver")["driver_last3_avg_finish"].transform(
+        lambda s: s.fillna(s.mean())
+    )
+    df["team_last3_avg_finish"] = df.groupby("TeamName")["team_last3_avg_finish"].transform(
+        lambda s: s.fillna(s.mean())
+    )
     df["driver_last3_avg_finish"] = df["driver_last3_avg_finish"].fillna(df["driver_last3_avg_finish"].mean())
     df["team_last3_avg_finish"] = df["team_last3_avg_finish"].fillna(df["team_last3_avg_finish"].mean())
 
@@ -297,11 +307,12 @@ def build_inference_from_cache(
 
     # === Final columns (align with model) ===
     df["race_id"] = df["event_year"].astype(str) + "_" + df["event_name"].astype(str)
-    
+
     # Use only PRE_RACE_FEATURES (no leaky post-race features)
     feature_cols = PRE_RACE_FEATURES + ["best_fp2_s", "best_fp3_s", "mean_best_lap_practice_s"]
-    keep = ["race_id", "event_year", "event_name", "Driver", "DriverNumber", "TeamName"] + \
-           [c for c in feature_cols if c in df.columns]
+    keep = ["race_id", "event_year", "event_name", "Driver", "DriverNumber", "TeamName"] + [
+        c for c in feature_cols if c in df.columns
+    ]
     out = df[keep].copy()
 
     # Sanity checks
@@ -312,7 +323,7 @@ def build_inference_from_cache(
     fe_path = OUT_DIR / f"infer_{event_year}_{event_name.replace(' ', '_')}.parquet"
     out.to_parquet(fe_path, index=False)
     print(f"✅ Wrote inference features → {fe_path} (rows={len(out)}, cols={out.shape[1]})")
-    
+
     return fe_path
 
 
@@ -324,5 +335,5 @@ if __name__ == "__main__":
     ap.add_argument("--practice", action="store_true", help="Include FP2/FP3 practice features")
     ap.add_argument("--forecast-csv", type=str, default=None, help="Optional weather forecast CSV")
     args = ap.parse_args()
-    
+
     build_inference_from_cache(args.year, args.event, args.n_hist, args.practice, args.forecast_csv)

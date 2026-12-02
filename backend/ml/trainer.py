@@ -3,6 +3,7 @@
 Train the LightGBM ranking model for F1 race predictions.
 Supports both quick training and Optuna hyperparameter optimization.
 """
+
 import argparse
 
 import joblib
@@ -19,11 +20,8 @@ FE_PATH = FE_DIR / "features.parquet"
 def load_feature_table() -> pd.DataFrame:
     """Load and prepare the feature table for training."""
     if not FE_PATH.exists():
-        raise FileNotFoundError(
-            f"Features not found at {FE_PATH}. "
-            "Run: python -m backend.ml.build_features"
-        )
-    
+        raise FileNotFoundError(f"Features not found at {FE_PATH}. Run: python -m backend.ml.build_features")
+
     df = pd.read_parquet(FE_PATH)
 
     # Convert object columns to categorical
@@ -54,7 +52,7 @@ def prepare_data(df: pd.DataFrame):
 
     # Time-based split
     df = df.sort_values(["event_year", "event_name"]).reset_index(drop=True)
-    
+
     if df["event_year"].nunique() >= 2:
         last_year = int(sorted(df["event_year"].unique())[-1])
         train = df[df["event_year"] < last_year].copy()
@@ -75,15 +73,15 @@ def train_with_params(train, valid, features, cat_cols, params: dict):
     X_va, y_va, g_va = valid[features], valid["rank_label"].values, make_groups(valid["race_id"])
 
     train_set = lgb.Dataset(
-        X_tr, label=y_tr, group=g_tr,
-        categorical_feature=cat_cols or "auto",
-        free_raw_data=False
+        X_tr, label=y_tr, group=g_tr, categorical_feature=cat_cols or "auto", free_raw_data=False
     )
     valid_set = lgb.Dataset(
-        X_va, label=y_va, group=g_va,
+        X_va,
+        label=y_va,
+        group=g_va,
         categorical_feature=cat_cols or "auto",
         reference=train_set,
-        free_raw_data=False
+        free_raw_data=False,
     )
 
     model = lgb.train(
@@ -102,21 +100,21 @@ def compute_ndcg(model, valid, features) -> float:
     """Compute mean NDCG@3 on validation set."""
     valid = valid.copy()
     valid["score"] = model.predict(valid[features])
-    
+
     ndcgs = []
     for _, g in valid.groupby("race_id", sort=False):
         rel = g["rank_label"].values
         order = np.argsort(-g["score"].values)
-        
+
         gains = rel[order][:3]
         dcg = np.sum((2**gains - 1) / np.log2(np.arange(2, 2 + len(gains))))
-        
+
         igains = np.sort(rel)[::-1][:3]
         idcg = np.sum((2**igains - 1) / np.log2(np.arange(2, 2 + len(igains))))
-        
+
         if idcg > 0:
             ndcgs.append(dcg / idcg)
-            
+
     return np.mean(ndcgs) if ndcgs else 0.0
 
 
@@ -124,10 +122,10 @@ def tune_with_optuna(train, valid, features, cat_cols, n_trials: int = 50):
     """Use Optuna to find optimal hyperparameters."""
     import optuna
     from optuna.samplers import TPESampler
-    
+
     # Suppress Optuna logs
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    
+
     def objective(trial):
         params = {
             "objective": "lambdarank",
@@ -135,7 +133,6 @@ def tune_with_optuna(train, valid, features, cat_cols, n_trials: int = 50):
             "ndcg_eval_at": [3, 10],
             "verbosity": -1,
             "feature_pre_filter": False,
-            
             # Tunable parameters
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
             "num_leaves": trial.suggest_int("num_leaves", 16, 128),
@@ -147,7 +144,7 @@ def tune_with_optuna(train, valid, features, cat_cols, n_trials: int = 50):
             "bagging_fraction": trial.suggest_float("bagging_fraction", 0.5, 1.0),
             "bagging_freq": trial.suggest_int("bagging_freq", 1, 7),
         }
-        
+
         try:
             model = train_with_params(train, valid, features, cat_cols, params)
             ndcg = compute_ndcg(model, valid, features)
@@ -155,41 +152,37 @@ def tune_with_optuna(train, valid, features, cat_cols, n_trials: int = 50):
         except Exception:
             return 0.0
 
-    study = optuna.create_study(
-        direction="maximize",
-        sampler=TPESampler(seed=42),
-        study_name="f1_lgb_tuning"
-    )
-    
+    study = optuna.create_study(direction="maximize", sampler=TPESampler(seed=42), study_name="f1_lgb_tuning")
+
     study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
-    
+
     return study.best_params, study.best_value
 
 
 def main(tune: bool = False, n_trials: int = 50):
     """Train the ranking model."""
     df = load_feature_table()
-    
+
     print(f"📊 Loaded {len(df):,} rows from {FE_PATH.name}")
     print(f"   Years: {df['event_year'].min()} - {df['event_year'].max()}")
     print(f"   Races: {df['race_id'].nunique()}")
 
     train, valid, features, cat_cols = prepare_data(df)
-    
+
     print(f"\n🔀 Split: Train {len(train):,} rows | Valid {len(valid):,} rows")
     print(f"   Features: {len(features)} ({len(cat_cols)} categorical)")
 
     if tune:
         print(f"\n🔍 Running Optuna hyperparameter tuning ({n_trials} trials)...")
         print("   This may take 10-30 minutes...\n")
-        
+
         best_params, best_score = tune_with_optuna(train, valid, features, cat_cols, n_trials)
-        
+
         print(f"\n✨ Best NDCG@3: {best_score:.4f}")
         print("📋 Best parameters:")
         for k, v in best_params.items():
             print(f"   {k}: {v}")
-        
+
         # Train final model with best params
         final_params = {
             "objective": "lambdarank",
@@ -197,7 +190,7 @@ def main(tune: bool = False, n_trials: int = 50):
             "ndcg_eval_at": [3, 10],
             "verbosity": -1,
             "feature_pre_filter": False,
-            **best_params
+            **best_params,
         }
     else:
         print("\n🏋️ Training with default parameters...")
@@ -214,20 +207,20 @@ def main(tune: bool = False, n_trials: int = 50):
 
     # Final training with logging
     print("\n🏋️ Training final model...")
-    
+
     X_tr, y_tr, g_tr = train[features], train["rank_label"].values, make_groups(train["race_id"])
     X_va, y_va, g_va = valid[features], valid["rank_label"].values, make_groups(valid["race_id"])
 
     train_set = lgb.Dataset(
-        X_tr, label=y_tr, group=g_tr,
-        categorical_feature=cat_cols or "auto",
-        free_raw_data=False
+        X_tr, label=y_tr, group=g_tr, categorical_feature=cat_cols or "auto", free_raw_data=False
     )
     valid_set = lgb.Dataset(
-        X_va, label=y_va, group=g_va,
+        X_va,
+        label=y_va,
+        group=g_va,
         categorical_feature=cat_cols or "auto",
         reference=train_set,
-        free_raw_data=False
+        free_raw_data=False,
     )
 
     model = lgb.train(
@@ -242,7 +235,7 @@ def main(tune: bool = False, n_trials: int = 50):
     # Save model and metadata
     model_path = MODEL_DIR / "ranker_lgb.txt"
     model.save_model(str(model_path))
-    
+
     meta = {
         "features": features,
         "cat_cols": cat_cols,
@@ -251,14 +244,14 @@ def main(tune: bool = False, n_trials: int = 50):
     }
     meta_path = MODEL_DIR / "ranker_meta.joblib"
     joblib.dump(meta, meta_path)
-    
+
     print(f"\n✅ Saved model → {model_path}")
     print(f"✅ Saved meta  → {meta_path}")
 
     # Final validation score
     ndcg = compute_ndcg(model, valid, features)
     print(f"\n📈 Final Validation NDCG@3: {ndcg:.4f}")
-    
+
     # Feature importance
     importance = model.feature_importance(importance_type="gain")
     feat_imp = sorted(zip(features, importance, strict=False), key=lambda x: -x[1])[:10]
@@ -269,14 +262,8 @@ def main(tune: bool = False, n_trials: int = 50):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train F1 prediction model")
-    parser.add_argument(
-        "--tune", action="store_true",
-        help="Run Optuna hyperparameter tuning"
-    )
-    parser.add_argument(
-        "--n-trials", type=int, default=50,
-        help="Number of Optuna trials (default: 50)"
-    )
+    parser.add_argument("--tune", action="store_true", help="Run Optuna hyperparameter tuning")
+    parser.add_argument("--n-trials", type=int, default=50, help="Number of Optuna trials (default: 50)")
     args = parser.parse_args()
-    
+
     main(tune=args.tune, n_trials=args.n_trials)

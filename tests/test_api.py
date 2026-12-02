@@ -1,4 +1,5 @@
 """API tests. They use the bundled model, features and schedule files, with no network."""
+
 import pytest
 from fastapi.testclient import TestClient
 

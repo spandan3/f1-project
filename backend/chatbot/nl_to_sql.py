@@ -1,6 +1,7 @@
 """
 Natural Language to SQL translator using Ollama (local) or Groq (cloud).
 """
+
 import os
 import subprocess
 from pathlib import Path
@@ -16,7 +17,9 @@ from .db_loader import get_db_schema  # noqa: E402  (load .env before reading co
 # Configuration
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 OLLAMA_MODEL = os.getenv("CHABOT_MODEL", "deepseek-coder:6.7b")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")  # Default: fast model. Options: llama-3.3-70b-versatile (best), mixtral-8x7b-32768
+GROQ_MODEL = os.getenv(
+    "GROQ_MODEL", "llama-3.1-8b-instant"
+)  # Default: fast model. Options: llama-3.3-70b-versatile (best), mixtral-8x7b-32768
 
 # Use Groq if API key is set, otherwise use Ollama
 USE_GROQ = GROQ_API_KEY is not None and GROQ_API_KEY != "your_groq_api_key_here"
@@ -25,19 +28,20 @@ USE_GROQ = GROQ_API_KEY is not None and GROQ_API_KEY != "your_groq_api_key_here"
 def generate_sql_prompt(question: str, schema: str) -> str:
     """
     Generate prompt for LLM to translate NL to SQL.
-    
+
     Args:
         question: User's natural language question
         schema: Database schema description
-        
+
     Returns:
         Complete prompt string
     """
     # Extract table names from schema for emphasis
     import re
-    table_matches = re.findall(r'## Table: (\w+)', schema)
-    tables_list = ', '.join(table_matches) if table_matches else 'results, laps, weather'
-    
+
+    table_matches = re.findall(r"## Table: (\w+)", schema)
+    tables_list = ", ".join(table_matches) if table_matches else "results, laps, weather"
+
     prompt = f"""You are an expert SQL query generator for a Formula 1 database (SQLite). 
 Your task is to convert a user's question into a single, valid SQL query.
 
@@ -96,35 +100,35 @@ EXAMPLES:
 ---
 Now, generate the SQL for this question: "{question}"
 SQL:"""
-    
+
     return prompt
 
 
 def call_groq(prompt: str, model: str = GROQ_MODEL) -> str:
     """
     Call Groq Cloud API (faster, larger models).
-    
+
     Args:
         prompt: Prompt to send
         model: Model name (default: llama-3.1-70b-versatile)
-        
+
     Returns:
         LLM response string
     """
     try:
         from groq import Groq
-        
+
         client = Groq(api_key=GROQ_API_KEY)
-        
+
         # Try the requested model, fallback to available models if it fails
         models_to_try = [
             model,
             "llama-3.1-70b-versatile",
             "llama-3.1-8b-instant",
             "llama-3.3-70b-versatile",
-            "mixtral-8x7b-32768"
+            "mixtral-8x7b-32768",
         ]
-        
+
         last_error = None
         for model_name in models_to_try:
             try:
@@ -133,12 +137,9 @@ def call_groq(prompt: str, model: str = GROQ_MODEL) -> str:
                     messages=[
                         {
                             "role": "system",
-                            "content": "You are an expert SQL query generator. Generate ONLY valid SQLite SELECT queries. No explanations, no markdown, just SQL."
+                            "content": "You are an expert SQL query generator. Generate ONLY valid SQLite SELECT queries. No explanations, no markdown, just SQL.",
                         },
-                        {
-                            "role": "user",
-                            "content": prompt
-                        }
+                        {"role": "user", "content": prompt},
                     ],
                     temperature=0.1,  # Low temperature for more consistent SQL
                     max_tokens=500,
@@ -150,10 +151,10 @@ def call_groq(prompt: str, model: str = GROQ_MODEL) -> str:
                     continue  # Try next model
                 else:
                     raise  # Re-raise if it's not a model error
-        
-        if 'response' not in locals():
+
+        if "response" not in locals():
             raise RuntimeError(f"All models failed. Last error: {last_error}")
-        
+
         return response.choices[0].message.content.strip()
     except ImportError:
         raise RuntimeError(
@@ -167,11 +168,11 @@ def call_groq(prompt: str, model: str = GROQ_MODEL) -> str:
 def call_ollama(prompt: str, model: str = OLLAMA_MODEL) -> str:
     """
     Call Ollama LLM API (local).
-    
+
     Args:
         prompt: Prompt to send
         model: Model name (default: deepseek-coder:6.7b)
-        
+
     Returns:
         LLM response string
     """
@@ -185,7 +186,7 @@ def call_ollama(prompt: str, model: str = OLLAMA_MODEL) -> str:
             encoding="utf-8",
             errors="replace",  # Replace invalid UTF-8 bytes instead of failing
             timeout=30,
-            check=True
+            check=True,
         )
         return result.stdout.strip()
     except subprocess.CalledProcessError as e:
@@ -203,96 +204,100 @@ def extract_sql_from_response(response: str) -> str:
     """
     Extract SQL query from LLM response.
     May contain markdown code blocks or extra text.
-    
+
     Args:
         response: Raw LLM response
-        
+
     Returns:
         Cleaned SQL query
     """
     # Remove markdown code blocks
     sql = response.strip()
-    
+
     # Remove ```sql ... ```
     if "```sql" in sql:
         sql = sql.split("```sql")[1].split("```")[0].strip()
     elif "```" in sql:
         sql = sql.split("```")[1].split("```")[0].strip()
-    
+
     # Take first line that starts with SELECT
     lines = sql.split("\n")
     sql_lines = []
     in_query = False
-    
+
     for line in lines:
         line_stripped = line.strip().upper()
         if line_stripped.startswith("SELECT") or line_stripped.startswith("WITH"):
             in_query = True
-        
+
         if in_query:
             sql_lines.append(line)
             # Stop at semicolon or empty line after query starts
             if line.strip().endswith(";") or (line_stripped == "" and len(sql_lines) > 1):
                 break
-    
+
     sql = " ".join(sql_lines).strip()
-    
+
     # Remove trailing semicolon
     sql = sql.rstrip(";").strip()
-    
+
     return sql
 
 
 def translate_question_to_sql(question: str) -> str:
     """
     Translate natural language question to SQL using Groq or Ollama.
-    
+
     Args:
         question: User's natural language question
-        
+
     Returns:
         SQL query string
-        
+
     Raises:
         RuntimeError: If LLM call fails or SQL extraction fails
     """
     schema = get_db_schema()
     prompt = generate_sql_prompt(question, schema)
-    
+
     # Use Groq if available, otherwise Ollama
     if USE_GROQ:
         response = call_groq(prompt)
     else:
         response = call_ollama(prompt)
-    
+
     # Extract SQL
     sql = extract_sql_from_response(response)
-    
+
     if not sql or not sql.upper().startswith("SELECT"):
         raise RuntimeError(f"Failed to generate valid SQL. LLM response: {response[:200]}")
-    
+
     return sql
 
 
 def check_llm_available() -> bool:
     """
     Check if LLM (Groq or Ollama) is available.
-    
+
     Returns:
         True if LLM is available, False otherwise
     """
     if USE_GROQ:
         try:
             from groq import Groq
+
             client = Groq(api_key=GROQ_API_KEY)
             # Quick test call with fallback models
-            models_to_try = [GROQ_MODEL, "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "mixtral-8x7b-32768"]
+            models_to_try = [
+                GROQ_MODEL,
+                "llama-3.1-8b-instant",
+                "llama-3.3-70b-versatile",
+                "mixtral-8x7b-32768",
+            ]
             for model_name in models_to_try:
                 try:
                     client.chat.completions.create(
-                        model=model_name,
-                        messages=[{"role": "user", "content": "test"}],
-                        max_tokens=1
+                        model=model_name, messages=[{"role": "user", "content": "test"}], max_tokens=1
                     )
                     return True
                 except Exception:
@@ -308,7 +313,7 @@ def check_llm_available() -> bool:
                 encoding="utf-8",
                 errors="replace",
                 timeout=5,
-                check=True
+                check=True,
             )
             return True
         except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -319,4 +324,3 @@ def check_llm_available() -> bool:
 def check_ollama_available() -> bool:
     """Backward compatibility alias."""
     return check_llm_available()
-

@@ -3,6 +3,7 @@
 Shared utilities for F1 ML pipeline.
 Consolidates duplicated code from build_dataset.py, build_2025_dataset.py, and build_inference_rows.py.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -30,16 +31,17 @@ for d in (RAW_DIR, PROC_DIR, FE_DIR, MODEL_DIR, CACHE_DIR):
 # COLUMN HELPERS
 # ============================================================================
 
+
 def first_col(df: pd.DataFrame, candidates: list[str], default: str | None = None) -> str:
     """
     Find the first existing column from a list of candidates.
     If none found, creates a column with NaN values.
-    
+
     Args:
         df: DataFrame to search
         candidates: List of column names to try in order
         default: Default column name to create if none found
-        
+
     Returns:
         Name of the found or created column
     """
@@ -59,10 +61,10 @@ def to_seconds(x) -> float:
     """
     Convert various time formats to seconds.
     Handles: Timedelta, "M:SS.mmm" strings, numeric values.
-    
+
     Args:
         x: Time value in various formats
-        
+
     Returns:
         Time in seconds as float, or NaN if conversion fails
     """
@@ -84,17 +86,18 @@ def to_seconds(x) -> float:
 # PIT STOP ANALYSIS
 # ============================================================================
 
+
 def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFrame:
     """
     Calculate total pit stop time loss per driver per event.
-    
+
     pit_loss = (in_lap_time + out_lap_time) - 2 * baseline_lap_time
     baseline_lap_time = median of previous n clean laps (no pit in/out)
-    
+
     Args:
         laps: DataFrame with lap data including LapTime, PitInTime, PitOutTime
         n_baseline: Number of clean laps to use for baseline calculation
-        
+
     Returns:
         DataFrame with columns: event_year, event_name, DriverNumber, pit_loss_total_s
     """
@@ -102,7 +105,16 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
         return pd.DataFrame(columns=["event_year", "event_name", "DriverNumber", "pit_loss_total_s"])
 
     # Ensure required columns exist
-    for c in ["LapNumber", "LapTime", "PitInTime", "PitOutTime", "event_year", "event_name", "DriverNumber", "Driver"]:
+    for c in [
+        "LapNumber",
+        "LapTime",
+        "PitInTime",
+        "PitOutTime",
+        "event_year",
+        "event_name",
+        "DriverNumber",
+        "Driver",
+    ]:
         if c not in laps.columns:
             laps[c] = np.nan
 
@@ -121,11 +133,13 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
 
     rows = []
     laps = laps.sort_values(["event_year", "event_name", "Driver", "LapNumber"])
-    
-    for (ey, en, _drv, dnum), g in laps.groupby(["event_year", "event_name", "Driver", "DriverNumber"], sort=False):
+
+    for (ey, en, _drv, dnum), g in laps.groupby(
+        ["event_year", "event_name", "Driver", "DriverNumber"], sort=False
+    ):
         g = g.sort_values("LapNumber")
         out_idx = g.index[g["PitOutTime"].notna()].tolist()
-        
+
         for oi in out_idx:
             out_row = g.loc[oi]
             out_lap = int(out_row["LapNumber"])
@@ -136,12 +150,12 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
 
             # Find clean laps for baseline
             prev_clean = g[
-                (g["LapNumber"] < out_lap) & 
-                g["PitInTime"].isna() & 
-                g["PitOutTime"].isna() & 
-                g["LapTime"].notna()
+                (g["LapNumber"] < out_lap)
+                & g["PitInTime"].isna()
+                & g["PitOutTime"].isna()
+                & g["LapTime"].notna()
             ].tail(n_baseline)
-            
+
             if len(prev_clean):
                 baseline = _sec(prev_clean["LapTime"].median())
             else:
@@ -149,26 +163,20 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
 
             in_lt = _sec(in_row["LapTime"])
             out_lt = _sec(out_row["LapTime"])
-            
+
             if any(np.isnan([baseline, in_lt, out_lt])):
                 loss = np.nan
             else:
                 loss = in_lt + out_lt - 2 * baseline
-                
-            rows.append({
-                "event_year": ey,
-                "event_name": en,
-                "DriverNumber": dnum,
-                "pit_loss_s": loss
-            })
+
+            rows.append({"event_year": ey, "event_name": en, "DriverNumber": dnum, "pit_loss_s": loss})
 
     per_stop = pd.DataFrame(rows)
     if per_stop.empty:
         return pd.DataFrame(columns=["event_year", "event_name", "DriverNumber", "pit_loss_total_s"])
 
     return (
-        per_stop
-        .groupby(["event_year", "event_name", "DriverNumber"])["pit_loss_s"]
+        per_stop.groupby(["event_year", "event_name", "DriverNumber"])["pit_loss_s"]
         .sum()
         .reset_index()
         .rename(columns={"pit_loss_s": "pit_loss_total_s"})
@@ -179,19 +187,20 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
 # WEATHER FEATURES
 # ============================================================================
 
+
 def build_weather_features(raw_wx_path: Path) -> pd.DataFrame | None:
     """
     Aggregate weather data for race sessions.
-    
+
     Args:
         raw_wx_path: Path to weather parquet file
-        
+
     Returns:
         DataFrame with aggregated weather features per race, or None if unavailable
     """
     if not raw_wx_path.exists():
         return None
-        
+
     wx = pd.read_parquet(raw_wx_path).copy()
     st_col = first_col(wx, ["session_type", "SessionType"], None)
     if st_col is None:
@@ -214,27 +223,28 @@ def build_weather_features(raw_wx_path: Path) -> pd.DataFrame | None:
         agg["WindSpeed"] = "mean"
     if "WindDirection" in wx_r.columns:
         agg["WindDirection"] = "mean"
-        
+
     if not agg:
         return None
 
     wx_feat = (
-        wx_r
-        .groupby([ycol, ncol])
+        wx_r.groupby([ycol, ncol])
         .agg(agg)
         .reset_index()
-        .rename(columns={
-            ycol: "event_year",
-            ncol: "event_name",
-            "AirTemp": "mean_air_temp",
-            "TrackTemp": "mean_track_temp",
-            "Humidity": "mean_humidity",
-            "Rainfall": "rain_any",
-            "WindSpeed": "mean_wind_speed",
-            "WindDirection": "mean_wind_dir"
-        })
+        .rename(
+            columns={
+                ycol: "event_year",
+                ncol: "event_name",
+                "AirTemp": "mean_air_temp",
+                "TrackTemp": "mean_track_temp",
+                "Humidity": "mean_humidity",
+                "Rainfall": "rain_any",
+                "WindSpeed": "mean_wind_speed",
+                "WindDirection": "mean_wind_dir",
+            }
+        )
     )
-    
+
     wx_feat["rain_any"] = wx_feat.get("rain_any", 0).fillna(0)
     wx_feat["is_wet_flag"] = (wx_feat["rain_any"] > 0).astype(int)
 
@@ -257,24 +267,37 @@ def build_weather_features(raw_wx_path: Path) -> pd.DataFrame | None:
 # PRE-RACE FEATURES: Available BEFORE the race starts (valid for prediction)
 PRE_RACE_FEATURES = [
     # Qualifying performance
-    "grid_pos", "quali_gap_s", "grid_quali_diff",
+    "grid_pos",
+    "quali_gap_s",
+    "grid_quali_diff",
     # Historical form (uses SHIFTED data from past races)
-    "driver_last3_avg_finish", "team_last3_avg_finish",
+    "driver_last3_avg_finish",
+    "team_last3_avg_finish",
     # Weather (known at race start)
-    "mean_air_temp", "mean_track_temp", "mean_wind_speed", "mean_wind_dir", "wind_sin", "wind_cos",
+    "mean_air_temp",
+    "mean_track_temp",
+    "mean_wind_speed",
+    "mean_wind_dir",
+    "wind_sin",
+    "wind_cos",
     "is_wet_flag",
     # Starting tyre (known at race start)
-    "start_compound", "start_soft", "start_medium", "start_hard", "start_inter", "start_wet"
+    "start_compound",
+    "start_soft",
+    "start_medium",
+    "start_hard",
+    "start_inter",
+    "start_wet",
 ]
 
 # POST-RACE FEATURES: Computed FROM race results (leaky - for analysis only!)
 POST_RACE_FEATURES = [
-    "pos_change",              # grid_pos - finish_pos (requires finish!)
-    "race_total_overtakes",    # Derived from pos_change
-    "driver_overtakes",        # From race lap data
+    "pos_change",  # grid_pos - finish_pos (requires finish!)
+    "race_total_overtakes",  # Derived from pos_change
+    "driver_overtakes",  # From race lap data
     "driver_times_overtaken",  # From race lap data
-    "driver_net_passes",       # From race lap data
-    "pit_loss_total_s",        # From actual pit stops
+    "driver_net_passes",  # From race lap data
+    "pit_loss_total_s",  # From actual pit stops
 ]
 
 # All features (for backward compatibility in feature building)
@@ -283,7 +306,12 @@ FEATURE_COLS = PRE_RACE_FEATURES + POST_RACE_FEATURES
 # Columns to zero-fill for missing values
 ZERO_FILL_COLS = [
     "quali_gap_s",
-    "mean_air_temp", "mean_track_temp", "mean_wind_speed", "mean_wind_dir", "wind_sin", "wind_cos",
+    "mean_air_temp",
+    "mean_track_temp",
+    "mean_wind_speed",
+    "mean_wind_dir",
+    "wind_sin",
+    "wind_cos",
 ]
 
 # Metadata columns (not features)
@@ -291,15 +319,17 @@ META_COLS = {"race_id", "event_year", "event_name", "Driver", "DriverNumber", "T
 TARGET_COLS = {"finish_pos", "scored_points"}
 
 
-def add_weather_columns(df: pd.DataFrame, wx_feat: pd.DataFrame | None, drop_humidity: bool = True) -> pd.DataFrame:
+def add_weather_columns(
+    df: pd.DataFrame, wx_feat: pd.DataFrame | None, drop_humidity: bool = True
+) -> pd.DataFrame:
     """
     Merge weather features into main dataframe.
-    
+
     Args:
         df: Main dataframe
         wx_feat: Weather features dataframe (or None)
         drop_humidity: Whether to drop mean_humidity column
-        
+
     Returns:
         DataFrame with weather columns added
     """
@@ -309,7 +339,14 @@ def add_weather_columns(df: pd.DataFrame, wx_feat: pd.DataFrame | None, drop_hum
         if drop_humidity and "mean_humidity" in df.columns:
             df = df.drop(columns=["mean_humidity"])
     else:
-        for c in ["mean_air_temp", "mean_track_temp", "mean_wind_speed", "mean_wind_dir", "wind_sin", "wind_cos"]:
+        for c in [
+            "mean_air_temp",
+            "mean_track_temp",
+            "mean_wind_speed",
+            "mean_wind_dir",
+            "wind_sin",
+            "wind_cos",
+        ]:
             df[c] = np.nan
         df["is_wet_flag"] = 0
     return df
@@ -318,11 +355,11 @@ def add_weather_columns(df: pd.DataFrame, wx_feat: pd.DataFrame | None, drop_hum
 def add_starting_compound(df: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
     """
     Add starting tyre compound features from lap data.
-    
+
     Args:
         df: Main dataframe
         laps: Laps dataframe with Compound column
-        
+
     Returns:
         DataFrame with compound columns added
     """
@@ -339,8 +376,7 @@ def add_starting_compound(df: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
 
     # Get first lap compound for each driver
     tyre_first = (
-        laps
-        .sort_values(["event_year", "event_name", "Driver", "LapNumber"])
+        laps.sort_values(["event_year", "event_name", "Driver", "LapNumber"])
         .dropna(subset=["Compound"])
         .groupby(["event_year", "event_name", "Driver"], as_index=False)
         .first()[["event_year", "event_name", "Driver", "Compound"]]
@@ -355,4 +391,3 @@ def add_starting_compound(df: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
         df[f"start_{comp.lower()}"] = (df["start_compound"] == comp).astype("Int64")
 
     return df
-
