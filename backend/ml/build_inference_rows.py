@@ -13,11 +13,10 @@ import numpy as np
 import pandas as pd
 
 from .common import (
-    BASE_DIR,
     CACHE_DIR,
     FE_DIR,
-    to_seconds,
     PRE_RACE_FEATURES,
+    to_seconds,
 )
 
 # Inference output directory
@@ -126,7 +125,8 @@ def _rolling_form_lastN_races(year: int, event_name: str, n_back: int = 6) -> pd
     df["finish_pos"] = pd.to_numeric(df["Position"], errors="coerce")
     df = df.sort_values(["Driver", "event_year", "event_name"])
 
-    last3 = lambda s: s.shift().rolling(3, min_periods=1).mean()
+    def last3(s):
+        return s.shift().rolling(3, min_periods=1).mean()
     df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
     df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
 

@@ -2,8 +2,6 @@
 SQL validator: Ensures queries are read-only and safe.
 """
 import re
-from typing import Tuple, Optional
-
 
 # Dangerous SQL keywords (write operations)
 DANGEROUS_KEYWORDS = [
@@ -16,7 +14,7 @@ DANGEROUS_KEYWORDS = [
 ALLOWED_PRAGMAS = ["table_info", "index_list", "index_info", "foreign_key_list"]
 
 
-def validate_sql(sql: str) -> Tuple[bool, Optional[str]]:
+def validate_sql(sql: str) -> tuple[bool, str | None]:
     """
     Validate SQL query is read-only and safe.
     

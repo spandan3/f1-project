@@ -1,0 +1,107 @@
+[
+  {
+    "round": 1,
+    "race_name": "Australian Grand Prix",
+    "date": "2018-03-25 00:00:00"
+  },
+  {
+    "round": 2,
+    "race_name": "Bahrain Grand Prix",
+    "date": "2018-04-08 00:00:00"
+  },
+  {
+    "round": 3,
+    "race_name": "Chinese Grand Prix",
+    "date": "2018-04-15 00:00:00"
+  },
+  {
+    "round": 4,
+    "race_name": "Azerbaijan Grand Prix",
+    "date": "2018-04-29 00:00:00"
+  },
+  {
+    "round": 5,
+    "race_name": "Spanish Grand Prix",
+    "date": "2018-05-13 00:00:00"
+  },
+  {
+    "round": 6,
+    "race_name": "Monaco Grand Prix",
+    "date": "2018-05-27 00:00:00"
+  },
+  {
+    "round": 7,
+    "race_name": "Canadian Grand Prix",
+    "date": "2018-06-10 00:00:00"
+  },
+  {
+    "round": 8,
+    "race_name": "French Grand Prix",
+    "date": "2018-06-24 00:00:00"
+  },
+  {
+    "round": 9,
+    "race_name": "Austrian Grand Prix",
+    "date": "2018-07-01 00:00:00"
+  },
+  {
+    "round": 10,
+    "race_name": "British Grand Prix",
+    "date": "2018-07-08 00:00:00"
+  },
+  {
+    "round": 11,
+    "race_name": "German Grand Prix",
+    "date": "2018-07-22 00:00:00"
+  },
+  {
+    "round": 12,
+    "race_name": "Hungarian Grand Prix",
+    "date": "2018-07-29 00:00:00"
+  },
+  {
+    "round": 13,
+    "race_name": "Belgian Grand Prix",
+    "date": "2018-08-26 00:00:00"
+  },
+  {
+    "round": 14,
+    "race_name": "Italian Grand Prix",
+    "date": "2018-09-02 00:00:00"
+  },
+  {
+    "round": 15,
+    "race_name": "Singapore Grand Prix",
+    "date": "2018-09-16 00:00:00"
+  },
+  {
+    "round": 16,
+    "race_name": "Russian Grand Prix",
+    "date": "2018-09-30 00:00:00"
+  },
+  {
+    "round": 17,
+    "race_name": "Japanese Grand Prix",
+    "date": "2018-10-07 00:00:00"
+  },
+  {
+    "round": 18,
+    "race_name": "United States Grand Prix",
+    "date": "2018-10-21 00:00:00"
+  },
+  {
+    "round": 19,
+    "race_name": "Mexican Grand Prix",
+    "date": "2018-10-28 00:00:00"
+  },
+  {
+    "round": 20,
+    "race_name": "Brazilian Grand Prix",
+    "date": "2018-11-11 00:00:00"
+  },
+  {
+    "round": 21,
+    "race_name": "Abu Dhabi Grand Prix",
+    "date": "2018-11-25 00:00:00"
+  }
+]

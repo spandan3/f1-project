@@ -3,13 +3,12 @@ Database loader: Converts Parquet files to SQLite for querying.
 """
 from __future__ import annotations
 
-from pathlib import Path
 import sqlite3
+from pathlib import Path
+
 import pandas as pd
-from typing import Optional
 
 from ..ml.common import BASE_DIR, RAW_DIR
-
 
 DB_PATH = BASE_DIR / "data" / "f1_chatbot.db"
 
@@ -35,7 +34,7 @@ def load_parquet_to_sqlite(force_rebuild: bool = False) -> Path:
     
     if DB_PATH.exists():
         DB_PATH.unlink()
-        print(f"[DELETED] Removed existing database")
+        print("[DELETED] Removed existing database")
     
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     
@@ -218,7 +217,7 @@ def get_db_schema() -> str:
         
         # Get column info
         cols = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
-        for _, col_name, col_type, not_null, default, pk in cols:
+        for _, col_name, col_type, _not_null, _default, pk in cols:
             desc = col_descriptions.get(col_name, "")
             schema_parts.append(f"  - {col_name} ({col_type})")
             if desc:
@@ -231,7 +230,7 @@ def get_db_schema() -> str:
         sample = conn.execute(f"SELECT * FROM {table_name} LIMIT 3").fetchall()
         if sample:
             schema_parts.append("\nSample rows:\n")
-            col_names = [desc[0] for desc in conn.execute(f"SELECT * FROM {table_name} LIMIT 1").description]
+            [desc[0] for desc in conn.execute(f"SELECT * FROM {table_name} LIMIT 1").description]
             for row in sample:
                 row_str = " | ".join(str(v) if v is not None else "NULL" for v in row)
                 schema_parts.append(f"  {row_str}\n")

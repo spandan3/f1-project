@@ -12,17 +12,17 @@ import numpy as np
 import pandas as pd
 
 from .common import (
-    RAW_DIR,
-    PROC_DIR,
     FE_DIR,
+    FEATURE_COLS,
+    PROC_DIR,
+    RAW_DIR,
+    ZERO_FILL_COLS,
+    add_starting_compound,
+    add_weather_columns,
+    build_weather_features,
+    compute_pit_losses_sum,
     first_col,
     to_seconds,
-    compute_pit_losses_sum,
-    build_weather_features,
-    add_weather_columns,
-    add_starting_compound,
-    FEATURE_COLS,
-    ZERO_FILL_COLS,
 )
 
 # Raw data paths
@@ -143,7 +143,8 @@ def build_features(
 
     # === ROLLING AVERAGES ===
     print("🔧 Computing rolling averages...")
-    last3 = lambda s: s.shift().rolling(3, min_periods=1).mean()
+    def last3(s):
+        return s.shift().rolling(3, min_periods=1).mean()
     df["driver_last3_avg_finish"] = df.groupby("Driver", group_keys=False)["finish_pos"].transform(last3)
     df["team_last3_avg_finish"] = df.groupby("TeamName", group_keys=False)["finish_pos"].transform(last3)
 

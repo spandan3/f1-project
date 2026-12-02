@@ -6,7 +6,6 @@ Consolidates duplicated code from build_dataset.py, build_2025_dataset.py, and b
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -31,7 +30,7 @@ for d in (RAW_DIR, PROC_DIR, FE_DIR, MODEL_DIR, CACHE_DIR):
 # COLUMN HELPERS
 # ============================================================================
 
-def first_col(df: pd.DataFrame, candidates: list[str], default: Optional[str] = None) -> str:
+def first_col(df: pd.DataFrame, candidates: list[str], default: str | None = None) -> str:
     """
     Find the first existing column from a list of candidates.
     If none found, creates a column with NaN values.
@@ -123,7 +122,7 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
     rows = []
     laps = laps.sort_values(["event_year", "event_name", "Driver", "LapNumber"])
     
-    for (ey, en, drv, dnum), g in laps.groupby(["event_year", "event_name", "Driver", "DriverNumber"], sort=False):
+    for (ey, en, _drv, dnum), g in laps.groupby(["event_year", "event_name", "Driver", "DriverNumber"], sort=False):
         g = g.sort_values("LapNumber")
         out_idx = g.index[g["PitOutTime"].notna()].tolist()
         
@@ -180,7 +179,7 @@ def compute_pit_losses_sum(laps: pd.DataFrame, n_baseline: int = 3) -> pd.DataFr
 # WEATHER FEATURES
 # ============================================================================
 
-def build_weather_features(raw_wx_path: Path) -> Optional[pd.DataFrame]:
+def build_weather_features(raw_wx_path: Path) -> pd.DataFrame | None:
     """
     Aggregate weather data for race sessions.
     
@@ -292,7 +291,7 @@ META_COLS = {"race_id", "event_year", "event_name", "Driver", "DriverNumber", "T
 TARGET_COLS = {"finish_pos", "scored_points"}
 
 
-def add_weather_columns(df: pd.DataFrame, wx_feat: Optional[pd.DataFrame], drop_humidity: bool = True) -> pd.DataFrame:
+def add_weather_columns(df: pd.DataFrame, wx_feat: pd.DataFrame | None, drop_humidity: bool = True) -> pd.DataFrame:
     """
     Merge weather features into main dataframe.
     

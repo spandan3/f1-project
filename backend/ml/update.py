@@ -8,8 +8,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .fetch_data import fetch_single_race, get_available_races
 from .build_features import build_features
+from .fetch_data import fetch_single_race, get_available_races
 from .trainer import main as train_model
 
 

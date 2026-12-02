@@ -3,11 +3,6 @@ Rule-based query handlers for common F1 questions.
 These are fast, accurate, and don't require LLM calls.
 """
 import re
-from typing import Optional, Dict, Any
-from pathlib import Path
-
-from .db_loader import DB_PATH
-
 
 # Common intent patterns
 INTENT_PATTERNS = {
@@ -75,7 +70,7 @@ INTENT_PATTERNS = {
 }
 
 
-def extract_year_and_race(question: str) -> tuple[Optional[int], Optional[str]]:
+def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
     """
     Extract year and race name from question.
     
@@ -128,7 +123,7 @@ def extract_year_and_race(question: str) -> tuple[Optional[int], Optional[str]]:
     return year, race_name
 
 
-def handle_fastest_lap(question: str) -> Optional[str]:
+def handle_fastest_lap(question: str) -> str | None:
     """
     Generate SQL for fastest lap queries.
     
@@ -168,7 +163,7 @@ def handle_fastest_lap(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_race_winner(question: str) -> Optional[str]:
+def handle_race_winner(question: str) -> str | None:
     """
     Generate SQL for race winner queries.
     
@@ -199,7 +194,7 @@ def handle_race_winner(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_pole_position(question: str) -> Optional[str]:
+def handle_pole_position(question: str) -> str | None:
     """
     Generate SQL for pole position queries.
     
@@ -230,7 +225,7 @@ def handle_pole_position(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_team_points(question: str) -> Optional[str]:
+def handle_team_points(question: str) -> str | None:
     """
     Generate SQL for team points queries.
     
@@ -260,7 +255,7 @@ def handle_team_points(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_most_wins(question: str) -> Optional[str]:
+def handle_most_wins(question: str) -> str | None:
     """
     Generate SQL for "who won most races" queries.
     
@@ -289,7 +284,7 @@ def handle_most_wins(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_best_driver(question: str) -> Optional[str]:
+def handle_best_driver(question: str) -> str | None:
     """
     Generate SQL for "best driver" queries (most points).
     
@@ -318,7 +313,7 @@ def handle_best_driver(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_most_poles(question: str) -> Optional[str]:
+def handle_most_poles(question: str) -> str | None:
     """
     Generate SQL for "most pole positions" queries.
     
@@ -347,7 +342,7 @@ def handle_most_poles(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_worst_driver(question: str) -> Optional[str]:
+def handle_worst_driver(question: str) -> str | None:
     """
     Generate SQL for "worst driver" queries - converts to objective metrics.
     
@@ -380,7 +375,7 @@ def handle_worst_driver(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def handle_championship(question: str) -> Optional[str]:
+def handle_championship(question: str) -> str | None:
     """
     Generate SQL for championship queries - driver with most points in a year.
     
@@ -415,7 +410,7 @@ def handle_championship(question: str) -> Optional[str]:
     return sql.strip()
 
 
-def detect_intent(question: str) -> Optional[str]:
+def detect_intent(question: str) -> str | None:
     """
     Detect query intent from question.
     
@@ -435,7 +430,7 @@ def detect_intent(question: str) -> Optional[str]:
     return None
 
 
-def get_rule_based_sql(question: str) -> Optional[str]:
+def get_rule_based_sql(question: str) -> str | None:
     """
     Try to generate SQL using rule-based handlers.
     

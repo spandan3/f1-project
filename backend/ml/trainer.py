@@ -4,13 +4,13 @@ Train the LightGBM ranking model for F1 race predictions.
 Supports both quick training and Optuna hyperparameter optimization.
 """
 import argparse
-import joblib
 
+import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from .common import FE_DIR, MODEL_DIR, META_COLS, TARGET_COLS, PRE_RACE_FEATURES
+from .common import FE_DIR, META_COLS, MODEL_DIR, PRE_RACE_FEATURES, TARGET_COLS
 
 # Feature file path
 FE_PATH = FE_DIR / "features.parquet"
@@ -261,7 +261,7 @@ def main(tune: bool = False, n_trials: int = 50):
     
     # Feature importance
     importance = model.feature_importance(importance_type="gain")
-    feat_imp = sorted(zip(features, importance), key=lambda x: -x[1])[:10]
+    feat_imp = sorted(zip(features, importance, strict=False), key=lambda x: -x[1])[:10]
     print("\n🏆 Top 10 Features:")
     for feat, imp in feat_imp:
         print(f"   {feat}: {imp:.1f}")

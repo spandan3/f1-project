@@ -1,18 +1,17 @@
 """
 Natural Language to SQL translator using Ollama (local) or Groq (cloud).
 """
-import json
-import subprocess
 import os
-from typing import Optional
+import subprocess
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 env_path = Path(__file__).parent.parent.parent / ".env"
 load_dotenv(env_path)
 
-from .db_loader import get_db_schema
+from .db_loader import get_db_schema  # noqa: E402  (load .env before reading config)
 
 # Configuration
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
@@ -296,10 +295,10 @@ def check_llm_available() -> bool:
                         max_tokens=1
                     )
                     return True
-                except:
+                except Exception:
                     continue
             return False
-        except:
+        except Exception:
             return False
     else:
         try:

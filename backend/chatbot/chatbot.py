@@ -1,16 +1,18 @@
 """
 Main chatbot orchestrator: Combines rule-based and LLM-based query generation.
 """
-import sqlite3
-import pandas as pd
 import re
-from typing import Dict, Any, Optional
+import sqlite3
 from pathlib import Path
+from typing import Any
+
+import pandas as pd
 
 from .db_loader import DB_PATH
-from .sql_validator import validate_sql, sanitize_sql
+
 # Rule-based handlers removed - always use LLM for better interpretation
-from .nl_to_sql import translate_question_to_sql, check_llm_available
+from .nl_to_sql import check_llm_available, translate_question_to_sql
+from .sql_validator import sanitize_sql, validate_sql
 
 
 class F1Chatbot:
@@ -18,7 +20,7 @@ class F1Chatbot:
     F1 data chatbot that answers questions using local SQLite database.
     """
     
-    def __init__(self, db_path: Optional[Path] = None):
+    def __init__(self, db_path: Path | None = None):
         """
         Initialize chatbot.
         
@@ -34,7 +36,7 @@ class F1Chatbot:
         
         self.llm_available = check_llm_available()
     
-    def execute_query(self, sql: str) -> tuple[pd.DataFrame, Optional[str]]:
+    def execute_query(self, sql: str) -> tuple[pd.DataFrame, str | None]:
         """
         Execute SQL query safely.
         
@@ -65,7 +67,7 @@ class F1Chatbot:
         except Exception as e:
             return pd.DataFrame(), str(e)
     
-    def _validate_tables_in_sql(self, sql: str) -> Optional[str]:
+    def _validate_tables_in_sql(self, sql: str) -> str | None:
         """
         Check if all tables referenced in SQL actually exist.
         
@@ -75,7 +77,6 @@ class F1Chatbot:
         Returns:
             Error message if invalid, None if valid
         """
-        import re
         
         # Get list of actual tables
         conn = sqlite3.connect(str(self.db_path))
@@ -105,7 +106,7 @@ class F1Chatbot:
         return None
     
     def format_response(self, question: str, df: pd.DataFrame, sql: str, 
-                       error: Optional[str] = None) -> Dict[str, Any]:
+                       error: str | None = None) -> dict[str, Any]:
         """
         Format chatbot response.
         
@@ -161,7 +162,7 @@ class F1Chatbot:
             return {
                 "answer": f"{friendly_message}{guidance}",
                 "rows": [],
-                "explanation": f"The query couldn't be executed. This usually means the question needs to be rephrased for better clarity.",
+                "explanation": "The query couldn't be executed. This usually means the question needs to be rephrased for better clarity.",
                 "sql": sql,
                 "error": error,
             }
@@ -361,7 +362,7 @@ class F1Chatbot:
         
         return explanation
     
-    def _validate_question(self, question: str) -> Optional[Dict[str, Any]]:
+    def _validate_question(self, question: str) -> dict[str, Any] | None:
         """
         Minimal validation - let the LLM handle interpretation.
         Only blocks clearly unanswerable questions.
@@ -392,7 +393,7 @@ class F1Chatbot:
         # Let everything else through - let the LLM interpret it
         return None
     
-    def ask(self, question: str, use_llm: bool = True) -> Dict[str, Any]:
+    def ask(self, question: str, use_llm: bool = True) -> dict[str, Any]:
         """
         Main method: Answer a natural language question.
         
@@ -471,7 +472,7 @@ class F1Chatbot:
 
 
 # Convenience function
-def ask_question(question: str, use_llm: bool = True) -> Dict[str, Any]:
+def ask_question(question: str, use_llm: bool = True) -> dict[str, Any]:
     """
     Quick function to ask the chatbot a question.
     

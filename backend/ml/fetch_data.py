@@ -6,13 +6,14 @@ Supports fetching multiple years for training or single races for updates.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 import fastf1
 import pandas as pd
 
-from .common import RAW_DIR, CACHE_DIR
+from .common import CACHE_DIR, RAW_DIR
 
 # Enable FastF1 on-disk cache
 fastf1.Cache.enable_cache(str(CACHE_DIR))
@@ -168,7 +169,7 @@ def fetch_single_race(year: int, event_name: str, require_race: bool = False) ->
                 }
             # If race fails but we don't require it, continue (for pre-race predictions)
             elif kind == "R" and not require_race:
-                print(f"   ⚠️  Race session not available yet (expected for pre-race predictions)")
+                print("   ⚠️  Race session not available yet (expected for pre-race predictions)")
                 continue
     
     # Check if we got at least qualifying data
@@ -216,35 +217,49 @@ def fetch_single_race(year: int, event_name: str, require_race: bool = False) ->
     }
 
 
+SCHEDULE_DIR = Path(__file__).resolve().parents[2] / "data" / "schedules"
+
+
+def _schedule_from_fastf1(year: int) -> list[dict]:
+    """Fetch the race calendar for a year from FastF1 (needs network on first call)."""
+    cal = fastf1.get_event_schedule(year, include_testing=False)
+    races = []
+    for _, row in cal.iterrows():
+        event_name = row["EventName"]
+        if "Test" in event_name:
+            continue
+        round_num = row.get("RoundNumber")
+        round_num = int(round_num) if pd.notna(round_num) and int(round_num) >= 1 else len(races) + 1
+        event_date = row.get("EventDate")
+        races.append({
+            "round": round_num,
+            "race_name": event_name,
+            "date": str(event_date) if pd.notna(event_date) else "",
+        })
+    return races
+
+
 def get_available_races(year: int) -> list[dict]:
-    """Get list of races for a year with round, name, and date."""
+    """
+    Get the list of races for a year with round, name and date.
+
+    Tries FastF1 first and saves the result to data/schedules/<year>.json, so the
+    app keeps working offline (or when the FastF1 servers are down) from the
+    bundled schedule files.
+    """
+    cache_file = SCHEDULE_DIR / f"{year}.json"
     try:
-        cal = fastf1.get_event_schedule(year)
-        races = []
-        for _, row in cal.iterrows():
-            event_name = row["EventName"]
-            # Filter out testing and non-race events
-            if "Testing" in event_name or "Test" in event_name:
-                continue
-            
-            round_num = row.get("RoundNumber")
-            # Handle NaN or missing round numbers
-            if pd.isna(round_num):
-                round_num = len(races) + 1
-            else:
-                round_num = int(round_num)
-            
-            # Only include if it's a valid round (>= 1) or if RoundNumber is missing but it's a GP
-            if round_num >= 1 or "Grand Prix" in event_name:
-                races.append({
-                    "round": round_num if round_num >= 1 else len(races) + 1,
-                    "race_name": event_name,
-                    "date": str(row.get("EventDate", "")) if pd.notna(row.get("EventDate")) else "",
-                })
-        return races
+        races = _schedule_from_fastf1(year)
+        if races:
+            SCHEDULE_DIR.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(json.dumps(races, indent=2) + "\n", encoding="utf-8")
+            return races
     except Exception as e:
-        print(f"⚠️ Error getting races for {year}: {e}", file=sys.stderr)
-        return []
+        print(f"⚠️ FastF1 schedule unavailable for {year}: {e}", file=sys.stderr)
+
+    if cache_file.exists():
+        return json.loads(cache_file.read_text(encoding="utf-8"))
+    return []
 
 
 if __name__ == "__main__":

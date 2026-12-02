@@ -2,21 +2,17 @@
 """
 FastAPI backend for F1 race predictions.
 """
+import logging
 import os
-from pathlib import Path
-from typing import Optional
 
-import joblib
-import lightgbm as lgb
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from .ml.predict import predict, DEFAULT_FE, MODEL, META
-from .ml.update import update_after_race
-from .ml.fetch_data import get_available_races, fetch_single_race
 from .ml.build_inference_rows import build_inference_from_cache
+from .ml.fetch_data import fetch_single_race, get_available_races
+from .ml.predict import DEFAULT_FE, META, MODEL, predict
+from .ml.update import update_after_race
 
 app = FastAPI(
     title="F1 Predictions API",
@@ -24,26 +20,53 @@ app = FastAPI(
     version="2.0.0",
 )
 
-# Manual CORS middleware to ensure it works
-@app.middleware("http")
-async def add_cors_headers(request: Request, call_next):
-    # Handle preflight OPTIONS request
-    if request.method == "OPTIONS":
-        return JSONResponse(
-            content={},
-            headers={
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-                "Access-Control-Allow-Headers": "*",
-                "Access-Control-Max-Age": "600",
-            }
-        )
-    
-    response = await call_next(request)
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "*"
-    return response
+logger = logging.getLogger("f1.api")
+
+# Comma-separated list of allowed origins, e.g. "https://predict-f1.vercel.app".
+# Defaults to "*" so local development works out of the box.
+_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_origins,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+    max_age=600,
+)
+
+
+def _optional_int(value) -> int | None:
+    return int(value) if pd.notna(value) else None
+
+
+def format_predictions(df: pd.DataFrame) -> list[dict]:
+    """Convert the prediction DataFrame into the JSON shape the frontend expects."""
+    has_finish = "finish_pos" in df.columns
+    rows = []
+    for _, row in df.iterrows():
+        finish = _optional_int(row["finish_pos"]) if has_finish else None
+        rows.append({
+            "pred_pos": int(row["pred_rank"]),
+            "driver": row["Driver"],
+            "constructor": row["TeamName"],
+            "grid_pos": _optional_int(row.get("grid_pos")) or 0,
+            "pred_score": float(row["score"]),
+            "actual_pos": finish,
+            "finish_pos": finish,
+        })
+    return rows
+
+
+def format_metrics(metrics) -> dict | None:
+    """Rename metric keys for the frontend (None when the race has no results yet)."""
+    if not metrics:
+        return None
+    m = metrics[0] if isinstance(metrics, list) else metrics
+    return {
+        "ndcg_3": float(m.get("ndcg@3", 0)),
+        "ndcg_10": float(m.get("ndcg@10", 0)),
+        "top3_hit": float(m.get("top3_hit", 0)),
+        "spearman_rho": float(m.get("spearman_rho", 0)),
+    }
 
 
 @app.get("/")
@@ -54,10 +77,10 @@ def root():
 
 @app.get("/predict")
 def api_predict(
-    year: Optional[int] = Query(None, description="Filter by year (e.g., 2025)"),
-    round: Optional[int] = Query(None, description="Race round number (e.g., 1)"),
-    race_id: Optional[str] = Query(None, description="Exact race_id (e.g., 2025_Bahrain Grand Prix)"),
-    fe_path: Optional[str] = Query(None, description="Custom features parquet path"),
+    year: int | None = Query(None, description="Filter by year (e.g., 2025)"),
+    round: int | None = Query(None, description="Race round number (e.g., 1)"),
+    race_id: str | None = Query(None, description="Exact race_id (e.g., 2025_Bahrain Grand Prix)"),
+    fe_path: str | None = Query(None, description="Custom features parquet path"),
 ):
     """
     Generate race predictions.
@@ -95,7 +118,7 @@ def api_predict(
                 if race_id_check not in df_check['race_id'].values:
                     # Race not in completed data, try to build inference features
                     try:
-                        print(f"📥 Building inference features for {year} {race_name}...")
+                        logger.info("Building inference features for %s %s", year, race_name)
                         inference_path = build_inference_from_cache(
                             event_year=year,
                             event_name=race_name,
@@ -106,8 +129,7 @@ def api_predict(
                         use_inference = True
                     except Exception as e:
                         # If inference build fails, try with regular features anyway
-                        print(f"⚠️ Could not build inference features: {e}")
-                        pass
+                        logger.warning("Could not build inference features: %s", e)
             except Exception:
                 pass
         
@@ -129,34 +151,10 @@ def api_predict(
                 if race_match:
                     race_info["round"] = race_match.get("round")
         
-        # Format predictions for frontend
-        predictions = []
-        for _, row in df.iterrows():
-            predictions.append({
-                "pred_pos": int(row["pred_rank"]),
-                "driver": row["Driver"],
-                "constructor": row["TeamName"],
-                "grid_pos": int(row.get("grid_pos", 0)) if pd.notna(row.get("grid_pos")) else 0,
-                "pred_score": float(row["score"]),
-                "actual_pos": int(row["finish_pos"]) if "finish_pos" in df.columns and pd.notna(row.get("finish_pos", None)) else None,
-                "finish_pos": int(row["finish_pos"]) if "finish_pos" in df.columns and pd.notna(row.get("finish_pos", None)) else None,
-            })
-        
-        # Format metrics
-        metrics_dict = None
-        if metrics and len(metrics) > 0:
-            m = metrics[0] if isinstance(metrics, list) else metrics
-            metrics_dict = {
-                "ndcg_3": float(m.get("ndcg@3", 0)),
-                "ndcg_10": float(m.get("ndcg@10", 0)),
-                "top3_hit": float(m.get("top3_hit", 0)),
-                "spearman_rho": float(m.get("spearman_rho", 0)),
-            }
-        
         return {
             **race_info,
-            "predictions": predictions,
-            "metrics": metrics_dict,
+            "predictions": format_predictions(df),
+            "metrics": format_metrics(metrics),
         }
     except HTTPException:
         raise
@@ -171,9 +169,7 @@ def api_predict(
             detail=f"Missing required column: {str(e)}. This may indicate incomplete data."
         )
     except Exception as e:
-        import traceback
-        error_detail = f"{str(e)}\n\nTraceback:\n{traceback.format_exc()}"
-        print(f"❌ Error in /predict: {error_detail}")
+        logger.exception("Error in /predict")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -252,7 +248,7 @@ def prepare_race(
     """
     try:
         # Step 1: Fetch data (only qualifying needed for pre-race predictions)
-        print(f"📥 Fetching qualifying data for {year} {race}...")
+        logger.info("Fetching qualifying data for %s %s", year, race)
         # For pre-race predictions, we only need qualifying (Q), not race (R)
         # This only fetches the specific race's qualifying data, not other races
         fetch_result = fetch_single_race(year, race, require_race=False)
@@ -286,7 +282,7 @@ def prepare_race(
         # Step 2: Build inference features if requested
         if build_features:
             try:
-                print(f"🔧 Building inference features for {year} {race}...")
+                logger.info("Building inference features for %s %s", year, race)
                 inference_path = build_inference_from_cache(
                     event_year=year,
                     event_name=race,

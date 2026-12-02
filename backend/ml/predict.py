@@ -128,7 +128,7 @@ def predict(
         scope.extend(race_ids)
 
     if df.empty:
-        raise ValueError(f"No data after filtering. Check --year/--race-id.")
+        raise ValueError("No data after filtering. Check --year/--race-id.")
 
     # Ensure all expected features exist
     missing = [c for c in features if c not in df.columns]
