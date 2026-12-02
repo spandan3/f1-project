@@ -237,6 +237,10 @@ class F1Chatbot:
         return f"{int(minutes)}:{seconds:06.3f}"
 
     @staticmethod
+    def _plural(n: int, word: str) -> str:
+        return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+    @staticmethod
     def _ordinal(n: int) -> str:
         suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
         return f"{n}{suffix}"
@@ -250,11 +254,23 @@ class F1Chatbot:
         if "event_name" in cols and "event_year" in cols:
             where = f" at the {row['event_year']} {row['event_name']}"
 
+        if "StandingsPosition" in cols:
+            pos = self._ordinal(int(row["StandingsPosition"]))
+            who = f"{driver}{team_str}" if driver else row.get("TeamName")
+            return f"{who} finished {pos} in the standings with {row['TotalPoints']:g} Grand Prix points."
+        if "TeamWins" in cols:
+            return f"{row['TeamName']} won the most races: {int(row['TeamWins'])}."
+        if "TotalPoints" in cols and not driver and "TeamName" in cols:
+            return f"{row['TeamName']} scored the most Grand Prix points: {row['TotalPoints']:g}."
         if "Podiums" in cols:
-            wins = int(row.get("Wins", 0) or 0)
-            return f"{driver} scored {int(row['Podiums'])} podiums, including {wins} wins."
+            podiums, wins = int(row["Podiums"]), int(row.get("Wins", 0) or 0)
+            if podiums == 0:
+                return f"{driver} had no podiums."
+            return (
+                f"{driver} scored {self._plural(podiums, 'podium')}, including {self._plural(wins, 'win')}."
+            )
         if "Wins" in cols and "Podiums" not in cols and "TotalPoints" not in cols:
-            return f"{driver} won {int(row['Wins'])} races."
+            return f"{driver} won {self._plural(int(row['Wins']), 'race')}."
         if "FastestLapTime" in cols:
             return f"{driver}{team_str} set the fastest lap{where}: {self._format_lap_time(row['FastestLapTime'])}."
         if "FinishPosition" in cols and pd.notna(row["FinishPosition"]):

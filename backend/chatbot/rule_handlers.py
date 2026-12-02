@@ -4,7 +4,6 @@ These are fast, accurate, and don't require LLM calls.
 """
 
 import re
-from functools import lru_cache
 
 # Common intent patterns
 INTENT_PATTERNS = {
@@ -73,45 +72,85 @@ INTENT_PATTERNS = {
 
 
 # Circuit nicknames people use instead of the official event name.
-RACE_ALIASES = {
-    "silverstone": "British Grand Prix",
-    "spa": "Belgian Grand Prix",
-    "monza": "Italian Grand Prix",
-    "imola": "Emilia Romagna Grand Prix",
-    "interlagos": "São Paulo Grand Prix",
-    "brazil": "São Paulo Grand Prix",
-    "brazilian": "São Paulo Grand Prix",
-    "sao paulo": "São Paulo Grand Prix",
-    "suzuka": "Japanese Grand Prix",
-    "baku": "Azerbaijan Grand Prix",
-    "jeddah": "Saudi Arabian Grand Prix",
-    "saudi": "Saudi Arabian Grand Prix",
-    "cota": "United States Grand Prix",
-    "austin": "United States Grand Prix",
-    "vegas": "Las Vegas Grand Prix",
-    "mexico": "Mexico City Grand Prix",
-    "melbourne": "Australian Grand Prix",
-    "zandvoort": "Dutch Grand Prix",
-    "barcelona": "Spanish Grand Prix",
-    "montreal": "Canadian Grand Prix",
-    "abu dhabi": "Abu Dhabi Grand Prix",
-    "yas marina": "Abu Dhabi Grand Prix",
+RACE_ALIASES: dict[str, tuple[str, ...]] = {
+    # Some events were renamed, so an alias lists every name it has had.
+    "silverstone": ("British Grand Prix",),
+    "spa": ("Belgian Grand Prix",),
+    "monza": ("Italian Grand Prix",),
+    "imola": ("Emilia Romagna Grand Prix",),
+    "interlagos": ("São Paulo Grand Prix", "Brazilian Grand Prix"),
+    "brazil": ("São Paulo Grand Prix", "Brazilian Grand Prix"),
+    "brazilian": ("São Paulo Grand Prix", "Brazilian Grand Prix"),
+    "sao paulo": ("São Paulo Grand Prix", "Brazilian Grand Prix"),
+    "suzuka": ("Japanese Grand Prix",),
+    "baku": ("Azerbaijan Grand Prix",),
+    "jeddah": ("Saudi Arabian Grand Prix",),
+    "saudi": ("Saudi Arabian Grand Prix",),
+    "cota": ("United States Grand Prix",),
+    "austin": ("United States Grand Prix",),
+    "vegas": ("Las Vegas Grand Prix",),
+    "mexico": ("Mexico City Grand Prix", "Mexican Grand Prix"),
+    "mexican": ("Mexico City Grand Prix", "Mexican Grand Prix"),
+    "melbourne": ("Australian Grand Prix",),
+    "zandvoort": ("Dutch Grand Prix",),
+    "barcelona": ("Spanish Grand Prix", "Barcelona Grand Prix"),
+    "montreal": ("Canadian Grand Prix",),
+    "abu dhabi": ("Abu Dhabi Grand Prix",),
+    "yas marina": ("Abu Dhabi Grand Prix",),
 }
 
 # Driver abbreviations that are not simply the first three letters of the surname.
 DRIVER_ALIASES = {
-    "schumacher": "MSC",
-    "de vries": "DEV",
+    # Surnames (2018-2025 grid) and nicknames -> abbreviation. Matching is case-insensitive.
+    "verstappen": "VER",
+    "max": "VER",
+    "hamilton": "HAM",
+    "lewis": "HAM",
+    "leclerc": "LEC",
+    "sainz": "SAI",
     "perez": "PER",
     "pérez": "PER",
     "checo": "PER",
+    "russell": "RUS",
+    "norris": "NOR",
+    "piastri": "PIA",
+    "alonso": "ALO",
+    "stroll": "STR",
+    "ocon": "OCO",
+    "gasly": "GAS",
+    "albon": "ALB",
+    "tsunoda": "TSU",
+    "bottas": "BOT",
+    "zhou": "ZHO",
+    "magnussen": "MAG",
     "hulkenberg": "HUL",
     "hülkenberg": "HUL",
+    "ricciardo": "RIC",
+    "sargeant": "SAR",
+    "lawson": "LAW",
+    "bearman": "BEA",
+    "colapinto": "COL",
+    "antonelli": "ANT",
+    "bortoleto": "BOR",
+    "hadjar": "HAD",
+    "doohan": "DOO",
+    "vettel": "VET",
     "raikkonen": "RAI",
     "räikkönen": "RAI",
-    "kimi": "ANT",
-    "max": "VER",
-    "lewis": "HAM",
+    "latifi": "LAT",
+    "giovinazzi": "GIO",
+    "mazepin": "MAZ",
+    "schumacher": "MSC",
+    "de vries": "DEV",
+    "grosjean": "GRO",
+    "kvyat": "KVY",
+    "kubica": "KUB",
+    "hartley": "HAR",
+    "ericsson": "ERI",
+    "sirotkin": "SIR",
+    "vandoorne": "VAN",
+    "aitken": "AIT",
+    "fittipaldi": "FIT",
 }
 
 ORDINALS = {
@@ -129,32 +168,50 @@ ORDINALS = {
 }
 
 
-@lru_cache(maxsize=1)
-def _known_events() -> dict[str, str]:
-    """Map lower-case short names ("monaco", "abu dhabi") to official event names from the DB."""
-    from .db_loader import get_db_connection
+_db_cache: dict[str, object] = {}
 
-    names = {}
-    try:
-        with get_db_connection() as conn:
-            for (name,) in conn.execute("SELECT DISTINCT event_name FROM results"):
-                names[name.lower()] = name
-                short = name.lower().replace(" grand prix", "").strip()
-                names.setdefault(short, name)
-    except Exception:
-        pass
+
+def _cached(key: str, loader):
+    """Memoise a database lookup, but only once it succeeds (so a missing DB is retried)."""
+    if key not in _db_cache:
+        from .db_loader import get_db_connection
+
+        try:
+            with get_db_connection() as conn:
+                _db_cache[key] = loader(conn)
+        except Exception:
+            return loader(None)
+    return _db_cache[key]
+
+
+def _events_by_year() -> dict[int, set[str]]:
+    def load(conn):
+        out: dict[int, set[str]] = {}
+        if conn is not None:
+            for year, name in conn.execute("SELECT DISTINCT event_year, event_name FROM results"):
+                out.setdefault(int(year), set()).add(name)
+        return out
+
+    return _cached("events", load)
+
+
+def _known_events() -> dict[str, tuple[str, ...]]:
+    """Map lower-case names and short names ("monaco", "abu dhabi") to official event names."""
+    names: dict[str, tuple[str, ...]] = {}
+    for events in _events_by_year().values():
+        for name in events:
+            names[name.lower()] = (name,)
+            names.setdefault(name.lower().replace(" grand prix", "").strip(), (name,))
     return names
 
 
-@lru_cache(maxsize=1)
 def _known_drivers() -> set[str]:
-    from .db_loader import get_db_connection
+    def load(conn):
+        if conn is None:
+            return set()
+        return {d for (d,) in conn.execute("SELECT DISTINCT Driver FROM results") if d}
 
-    try:
-        with get_db_connection() as conn:
-            return {d for (d,) in conn.execute("SELECT DISTINCT Driver FROM results") if d}
-    except Exception:
-        return set()
+    return _cached("drivers", load)
 
 
 def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
@@ -168,11 +225,14 @@ def extract_year_and_race(question: str) -> tuple[int | None, str | None]:
     year = int(year_match.group(1)) if year_match else None
 
     q = question.lower()
-    candidates = {**_known_events(), **{k: v for k, v in RACE_ALIASES.items()}}
+    candidates = {**_known_events(), **RACE_ALIASES}
+    held = _events_by_year().get(year, set()) if year else set()
     # Longest match first so "abu dhabi grand prix" beats "abu dhabi".
     for key in sorted(candidates, key=len, reverse=True):
         if re.search(rf"\b{re.escape(key)}\b", q):
-            return year, candidates[key]
+            names = candidates[key]
+            # Pick the name the event had in that season (e.g. Brazilian GP before 2021).
+            return year, next((n for n in names if n in held), names[0])
     return year, None
 
 
@@ -180,16 +240,32 @@ def extract_driver(question: str) -> str | None:
     """Find a driver abbreviation (e.g. "VER") from a surname, nickname or the abbreviation itself."""
     known = _known_drivers()
     q = question.lower()
-    for alias, code in DRIVER_ALIASES.items():
-        if re.search(rf"\b{re.escape(alias)}\b", q) and (not known or code in known):
+    for alias, code in sorted(DRIVER_ALIASES.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(alias)}\b", q):
             return code
-    for word in re.findall(r"[A-Za-zÀ-ÿ]+", question):
-        if word.isupper() and len(word) == 3 and word in known:
-            return word
-        code = word[:3].upper()
-        if len(word) >= 4 and word[0].isupper() and code in known:
-            return code
+    # Three-letter codes typed directly, e.g. "VER" or "nor".
+    for word in re.findall(r"\b[A-Za-z]{3}\b", question):
+        if word.upper() in known and (word.isupper() or word.lower() not in _COMMON_WORDS):
+            return word.upper()
     return None
+
+
+_COMMON_WORDS = {
+    "who",
+    "won",
+    "how",
+    "the",
+    "did",
+    "get",
+    "per",
+    "for",
+    "and",
+    "has",
+    "had",
+    "was",
+    "bot",
+    "law",
+}
 
 
 def extract_position(question: str) -> int | None:
@@ -514,11 +590,11 @@ def handle_podium_count(question: str) -> str | None:
         return None
     year_filter = f"AND event_year = {int(year_match.group(1))}" if year_match else ""
     return f"""
-    SELECT Driver, COUNT(*) AS Podiums,
-           SUM(CASE WHEN Position = 1 THEN 1 ELSE 0 END) AS Wins
+    SELECT '{driver}' AS Driver,
+           COALESCE(SUM(CASE WHEN Position BETWEEN 1 AND 3 THEN 1 ELSE 0 END), 0) AS Podiums,
+           COALESCE(SUM(CASE WHEN Position = 1 THEN 1 ELSE 0 END), 0) AS Wins
     FROM results
-    WHERE Driver = '{driver}' AND session_type = 'R' AND Position BETWEEN 1 AND 3 {year_filter}
-    GROUP BY Driver
+    WHERE Driver = '{driver}' AND session_type = 'R' {year_filter}
     """.strip()
 
 
@@ -530,31 +606,40 @@ def handle_driver_wins(question: str) -> str | None:
         return None
     year_filter = f"AND event_year = {int(year_match.group(1))}" if year_match else ""
     return f"""
-    SELECT Driver, COUNT(*) AS Wins
+    SELECT '{driver}' AS Driver, COALESCE(SUM(CASE WHEN Position = 1 THEN 1 ELSE 0 END), 0) AS Wins
     FROM results
-    WHERE Driver = '{driver}' AND session_type = 'R' AND Position = 1 {year_filter}
-    GROUP BY Driver
+    WHERE Driver = '{driver}' AND session_type = 'R' {year_filter}
     """.strip()
 
 
 # Intents are tried in this order; the first handler that can build a query wins.
 # Specific questions ("how many podiums", "finished 2nd") come before broad ones ("won").
 INTENT_ORDER = [
+    ("team_wins", r"(?:team|constructor)s?\b.*\bmost\s+(?:wins|victories|races)"),
+    ("standings_position", r"(?:finish|place|came|end)\w*\s+.*\b(?:championship|standings)"),
+    (
+        "team_points",
+        r"(?:constructor|team)s?'?\s+(?:championship|title|standings)|(?:team|constructor).*points",
+    ),
     ("podium_count", r"how\s+many\s+podiums|podium\s+count|podiums?\s+did"),
     ("driver_wins", r"how\s+many\s+(?:races|wins|grands?\s+prix)"),
-    ("finishing_position", r"finish(?:ed)?\s+(?:in\s+)?(?:p?\d|\w+(?:st|nd|rd|th)\b|first|second|third)"),
     ("most_poles", "|".join(INTENT_PATTERNS["most_poles"])),
-    ("pole_position", "|".join(INTENT_PATTERNS["pole_position"])),
+    (
+        "pole_position",
+        "|".join(INTENT_PATTERNS["pole_position"]) + r"|\bpole\b|(?:first|fastest|top)\s+in\s+qualifying",
+    ),
+    ("finishing_position", r"finish(?:ed)?\s+(?:in\s+)?(?:p?\d|\w+(?:st|nd|rd|th)\b|first|second|third)"),
     ("fastest_lap", "|".join(INTENT_PATTERNS["fastest_lap"])),
     ("championship", "|".join(INTENT_PATTERNS["championship"])),
     ("most_wins", "|".join(INTENT_PATTERNS["most_wins"])),
     ("race_winner", "|".join(INTENT_PATTERNS["race_winner"])),
-    ("team_points", "|".join(INTENT_PATTERNS["team_points"])),
     ("worst_driver", "|".join(INTENT_PATTERNS["worst_driver"])),
     ("best_driver", "|".join(INTENT_PATTERNS["best_driver"] + INTENT_PATTERNS["driver_points"])),
 ]
 
 HANDLERS = {
+    "team_wins": lambda q: handle_team_wins(q),
+    "standings_position": lambda q: handle_standings_position(q),
     "podium_count": lambda q: handle_podium_count(q),
     "driver_wins": lambda q: handle_driver_wins(q),
     "finishing_position": lambda q: handle_finishing_position(q),
@@ -568,6 +653,40 @@ HANDLERS = {
     "worst_driver": lambda q: handle_worst_driver(q),
     "best_driver": lambda q: handle_best_driver(q),
 }
+
+
+def handle_standings_position(question: str) -> str | None:
+    """Example: "Who finished second in the 2023 championship?" """
+    year_match = re.search(r"\b(20\d{2})\b", question)
+    pos = extract_position(question)
+    if not year_match or not pos:
+        return None
+    is_team = bool(re.search(r"constructor|team", question.lower()))
+    who = "TeamName" if is_team else "Driver, TeamName"
+    group = "TeamName" if is_team else "Driver, TeamName"
+    return f"""
+    SELECT {who}, SUM(CAST(Points AS REAL)) AS TotalPoints, {pos} AS StandingsPosition
+    FROM results
+    WHERE event_year = {int(year_match.group(1))} AND session_type = 'R' AND Points IS NOT NULL
+    GROUP BY {group}
+    ORDER BY TotalPoints DESC
+    LIMIT 1 OFFSET {pos - 1}
+    """.strip()
+
+
+def handle_team_wins(question: str) -> str | None:
+    """Example: "Which team had the most wins in 2023?" """
+    year_match = re.search(r"\b(20\d{2})\b", question)
+    if not year_match:
+        return None
+    return f"""
+    SELECT TeamName, COUNT(*) AS TeamWins
+    FROM results
+    WHERE event_year = {int(year_match.group(1))} AND session_type = 'R' AND Position = 1
+    GROUP BY TeamName
+    ORDER BY TeamWins DESC
+    LIMIT 1
+    """.strip()
 
 
 def detect_intent(question: str) -> str | None:
@@ -585,6 +704,8 @@ def get_rule_based_sql(question: str) -> str | None:
     handler can build (a handler returns None when it lacks a year, race, etc.).
     """
     q = question.lower()
+    if re.search(r"\bsprint", q):
+        return None  # The database has Grand Prix and qualifying sessions only.
     for intent, pattern in INTENT_ORDER:
         if re.search(pattern, q):
             sql = HANDLERS[intent](question)

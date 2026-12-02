@@ -7,7 +7,7 @@ import { PodiumCard } from '../components/PodiumCard';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import type { Race } from '../types';
-import { formatRaceDate } from '../lib/format';
+import { formatRaceDate, isUpcoming, parseRaceDate } from '../lib/format';
 
 export function Upcoming() {
   const navigate = useNavigate();
@@ -33,10 +33,9 @@ export function Upcoming() {
   // Auto-select next upcoming race on mount
   useEffect(() => {
     if (races && races.length > 0) {
-      const today = new Date();
       const upcoming = races
-        .filter((r: Race) => new Date(r.date) >= today)
-        .sort((a: Race, b: Race) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        .filter((r: Race) => isUpcoming(r.date))
+        .sort((a: Race, b: Race) => parseRaceDate(a.date).getTime() - parseRaceDate(b.date).getTime());
       
       if (upcoming.length > 0 && selectedRound === 1) {
         // Auto-select the next upcoming race
@@ -81,8 +80,7 @@ export function Upcoming() {
   // Find next upcoming race
   const getUpcomingRaces = () => {
     if (!races) return [];
-    const today = new Date();
-    return races.filter((race: Race) => new Date(race.date) >= today);
+    return races.filter((race: Race) => isUpcoming(race.date));
   };
 
   const upcomingRaces = getUpcomingRaces();
@@ -122,7 +120,7 @@ export function Upcoming() {
             ) : races && races.length > 0 ? (
               <div className="space-y-2 max-h-[500px] overflow-y-auto pr-2">
                 {races.map((race: Race) => {
-                  const isUpcoming = new Date(race.date) >= new Date();
+                  const upcomingRace = isUpcoming(race.date);
                   const isSelected = race.round === selectedRound;
                   
                   return (
@@ -137,14 +135,14 @@ export function Upcoming() {
                         ${isSelected 
                           ? 'bg-f1-red text-white' 
                           : 'bg-f1-dark/50 hover:bg-white/5 text-gray-300'}
-                        ${!isUpcoming && !isSelected ? 'opacity-50' : ''}
+                        ${!upcomingRace && !isSelected ? 'opacity-50' : ''}
                       `}
                     >
                       <div className="flex items-center justify-between">
                         <div>
                           <div className="font-medium flex items-center gap-2">
                             R{race.round} — {race.race_name}
-                            {isUpcoming && (
+                            {upcomingRace && (
                               <span className={`text-xs px-2 py-0.5 rounded ${
                                 isSelected ? 'bg-white/20' : 'bg-green-500/20 text-green-400'
                               }`}>
