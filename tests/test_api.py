@@ -44,3 +44,12 @@ def test_predict_returns_a_full_grid_with_metrics(client):
 
 def test_predict_unknown_round_is_404(client):
     assert client.get("/predict", params={"year": 2024, "round": 99}).status_code == 404
+
+
+def test_upcoming_season_rolls_over_after_the_last_race():
+    from datetime import date
+
+    assert api.upcoming_season_info(date(2026, 6, 1))["upcoming_season"] == 2026
+    # After the 2026 finale the next season is shown, even before its calendar exists.
+    after_finale = api.upcoming_season_info(date(2026, 12, 20))
+    assert after_finale["upcoming_season"] == 2027

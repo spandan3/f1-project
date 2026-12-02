@@ -5,6 +5,7 @@ FastAPI backend for F1 race predictions.
 
 import logging
 import os
+from datetime import date
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
@@ -200,6 +201,21 @@ def api_update(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def upcoming_season_info(today: date | None = None) -> dict:
+    """
+    Work out which season the "Upcoming" page should show: the current year
+    while it still has races left, otherwise the next one (whose calendar may
+    not be published yet, in which case ``upcoming_races`` is empty).
+    """
+    today = today or date.today()
+    for year in (today.year, today.year + 1):
+        races = get_available_races(year)
+        upcoming = [r for r in races if r.get("date") and r["date"][:10] >= today.isoformat()]
+        if upcoming:
+            return {"upcoming_season": year, "upcoming_races": len(upcoming)}
+    return {"upcoming_season": today.year + 1, "upcoming_races": 0}
+
+
 @app.get("/status")
 def status():
     """Get current system status."""
@@ -214,14 +230,18 @@ def status():
         "available_years": [],
     }
 
+    info.update(upcoming_season_info())
+
     if features_exist:
         try:
             df = pd.read_parquet(DEFAULT_FE)
             available_years = sorted(df["event_year"].unique().tolist())
             info["available_years"] = [int(y) for y in available_years]
             info["data_years"] = f"{df['event_year'].min()}-{df['event_year'].max()}"
-            info["total_races"] = df["race_id"].nunique()
-            info["total_rows"] = len(df)
+            info["first_year"] = int(df["event_year"].min())
+            info["last_year"] = int(df["event_year"].max())
+            info["total_races"] = int(df["race_id"].nunique())
+            info["total_rows"] = int(len(df))
         except Exception:
             pass
 

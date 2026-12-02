@@ -206,8 +206,12 @@ class F1Chatbot:
         # Generate natural language answer
         answer = self._generate_answer(df, question)
 
-        # Convert DataFrame to list of dicts for JSON response
-        rows = df.to_dict(orient="records")
+        # Convert DataFrame to list of dicts for JSON response (lap times as m:ss.sss)
+        display = df.copy()
+        for col in display.columns:
+            if "laptime" in col.lower():
+                display[col] = display[col].map(self._format_lap_time)
+        rows = display.to_dict(orient="records")
 
         # Generate explanation
         explanation = self._generate_explanation(question, df, sql)
