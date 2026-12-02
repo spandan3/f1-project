@@ -47,6 +47,12 @@ export function PredictionTable({ predictions, showActual = false, isLoading = f
     </span>
   );
 
+  // Scores are relative within a race, so scale the bar from the lowest to the highest score.
+  const scores = predictions.map((p) => p.pred_score);
+  const minScore = Math.min(...scores);
+  const scoreRange = Math.max(...scores) - minScore || 1;
+  const scorePercent = (score: number) => 8 + ((score - minScore) / scoreRange) * 92;
+
   const getRowClass = (pos: number) => {
     if (pos === 1) return 'podium-gold';
     if (pos === 2) return 'podium-silver';
@@ -117,7 +123,6 @@ export function PredictionTable({ predictions, showActual = false, isLoading = f
           <tbody>
             {sortedPredictions.map((pred, idx) => {
               const posChange = getPositionChange(pred.grid_pos, pred.pred_pos);
-              const isPodium = pred.pred_pos <= 3;
               const isHovered = hoveredRow === idx;
               
               return (
@@ -135,7 +140,9 @@ export function PredictionTable({ predictions, showActual = false, isLoading = f
                   <td className="py-4 px-4">
                     <span className={`
                       font-racing font-bold text-lg
-                      ${isPodium ? 'text-f1-red' : 'text-white'}
+                      ${pred.pred_pos === 1 ? 'text-yellow-300' :
+                        pred.pred_pos === 2 ? 'text-gray-200' :
+                        pred.pred_pos === 3 ? 'text-orange-300' : 'text-white'}
                     `}>
                       P{pred.pred_pos}
                     </span>
@@ -168,7 +175,7 @@ export function PredictionTable({ predictions, showActual = false, isLoading = f
                       <div className="w-16 bg-gray-700 rounded-full h-1.5">
                         <div
                           className="bg-f1-red h-1.5 rounded-full transition-all duration-500"
-                          style={{ width: `${Math.min(Math.abs(pred.pred_score) * 10, 100)}%` }}
+                          style={{ width: `${scorePercent(pred.pred_score)}%` }}
                         />
                       </div>
                       <span className="text-gray-400 text-sm w-12">

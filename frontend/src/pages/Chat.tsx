@@ -1,27 +1,49 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../lib/api';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import type { ChatMessage } from '../types';
 
+const EXAMPLE_QUESTIONS = [
+  'Who won the 2023 championship?',
+  'Who finished 2nd in Monaco 2024?',
+  'Who had the fastest lap at Silverstone 2023?',
+  'How many podiums did Verstappen get in 2024?',
+  'Who got pole position in Bahrain 2024?',
+];
+
 export function Chat() {
+  const { data: status } = useQuery({
+    queryKey: ['status'],
+    queryFn: () => apiClient.getStatus(),
+  });
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: '1',
       role: 'assistant',
-      content: 'Hello! I\'m your F1 Database Assistant. I can answer questions about our Formula 1 database covering 2018-2025 seasons.\n\nAsk me anything about:\n• Race results and positions\n• Championship standings\n• Lap times and fastest laps\n• Driver and team statistics\n• Qualifying and pole positions\n\nTry questions like:\n• "Who won the 2023 championship?"\n• "Who finished 2nd in Monaco 2024?"\n• "Who had the fastest lap in Bahrain 2023?"\n• "How many podiums did Verstappen get in 2024?"',
+      content: 'Hello! I\'m your F1 Database Assistant. I can answer questions about Formula 1 race results, qualifying, lap times and weather.\n\nCommon questions are answered instantly by built-in handlers; anything else goes to an LLM if one is configured.\n\nAsk me anything about:\n• Race results and positions\n• Championship standings\n• Lap times and fastest laps\n• Driver and team statistics\n• Qualifying and pole positions\n\nPick an example below or type your own question.',
       timestamp: new Date(),
     },
   ]);
   const [input, setInput] = useState('');
+  const messagesRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+  // Keep the newest message in view.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [messages, isLoading]);
+
+  const handleSend = async (text: string = input) => {
+    const question = text.trim();
+    if (!question || isLoading) return;
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
       role: 'user',
-      content: input,
+      content: question,
       timestamp: new Date(),
     };
 
@@ -30,7 +52,7 @@ export function Chat() {
     setIsLoading(true);
 
     try {
-      const response = await apiClient.askChatbot(input);
+      const response = await apiClient.askChatbot(question);
       
       const botResponse: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -77,14 +99,14 @@ export function Chat() {
           </span>
         </div>
         <p className="text-gray-400">
-          Ask questions about our F1 database (2018-2025). Get instant answers about race results, championship standings, lap times, and more.
+          Ask questions about the F1 database ({status?.data_years ?? 'loading…'}). Get instant answers about race results, championship standings, lap times, and more.
         </p>
       </div>
 
       {/* Chat Container */}
       <div className="card h-[600px] flex flex-col">
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.map((message) => (
             <div
               key={message.id}
@@ -178,17 +200,30 @@ export function Chat() {
 
         {/* Input Area */}
         <div className="border-t border-gray-700 p-4">
+          <div className="flex flex-wrap gap-2 mb-3">
+            {EXAMPLE_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                onClick={() => handleSend(q)}
+                disabled={isLoading}
+                className="text-xs px-3 py-1.5 rounded-full border border-gray-600 text-gray-300
+                           hover:border-f1-red hover:text-white transition-colors disabled:opacity-50"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
           <div className="flex gap-3">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="Ask questions about our F1 database (e.g., 'Who won the 2023 championship?')"
+              onKeyDown={handleKeyPress}
+              placeholder="Ask about race results, poles, fastest laps, podiums…"
               className="input flex-1"
             />
             <button
-              onClick={handleSend}
+              onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
               className="btn-primary px-6 disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -226,7 +261,7 @@ export function Chat() {
           💡 Database Coverage
         </h3>
         <div className="text-gray-400 max-w-2xl mx-auto text-sm space-y-1">
-          <p>• <strong>Years:</strong> 2018-2025 seasons (173 races, 3,978 driver-race records)</p>
+          <p>• <strong>Years:</strong> {status?.data_years ?? '—'} ({status?.total_races ?? '—'} races, {status?.total_rows?.toLocaleString() ?? '—'} driver-race records)</p>
           <p>• <strong>Data:</strong> Race results, qualifying, lap times, weather conditions</p>
           <p>• <strong>Tip:</strong> Include the year in your question for best results (e.g., "in 2023")</p>
         </div>

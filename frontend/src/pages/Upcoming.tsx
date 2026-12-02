@@ -7,10 +7,18 @@ import { PodiumCard } from '../components/PodiumCard';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import type { Race } from '../types';
+import { formatRaceDate } from '../lib/format';
 
 export function Upcoming() {
   const navigate = useNavigate();
-  const [selectedYear] = useState(2026);
+  const { data: status } = useQuery({
+    queryKey: ['status'],
+    queryFn: () => apiClient.getStatus(),
+  });
+  // The API picks the season that still has races left (rolls over to next year after the finale).
+  const selectedYear = status?.upcoming_season ?? new Date().getFullYear();
+  // Seasons the model has no feature rows for need their qualifying data fetched first.
+  const needsPreparation = !(status?.available_years ?? []).includes(selectedYear);
   const [selectedRound, setSelectedRound] = useState(1);
   const [predictionRequested, setPredictionRequested] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -19,6 +27,7 @@ export function Upcoming() {
   const { data: races, isLoading: racesLoading } = useQuery({
     queryKey: ['races', selectedYear],
     queryFn: () => apiClient.getRaces(selectedYear),
+    enabled: !!status,
   });
 
   // Auto-select next upcoming race on mount
@@ -49,8 +58,8 @@ export function Upcoming() {
   const selectedRace = races?.find((r: Race) => r.round === selectedRound);
 
   const handleGeneratePrediction = async () => {
-    // For 2026 races, prepare (fetch data + build features) first
-    if (selectedYear >= 2026 && selectedRace) {
+    // For races outside the training data, fetch qualifying and build features first
+    if (needsPreparation && selectedRace) {
       setPreparing(true);
       setPrepareError(null);
       try {
@@ -84,7 +93,7 @@ export function Upcoming() {
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-2">
           <span className="bg-f1-red text-white px-3 py-1 rounded font-racing font-bold">
-            2026
+            {selectedYear}
           </span>
           <h1 className="font-racing text-3xl text-white">
             Upcoming Races
@@ -144,7 +153,7 @@ export function Upcoming() {
                             )}
                           </div>
                           <div className={`text-sm ${isSelected ? 'text-white/80' : 'text-gray-500'}`}>
-                            {race.date}
+                            {formatRaceDate(race.date)}
                           </div>
                         </div>
                         <span className={`text-2xl font-racing ${isSelected ? 'text-white' : 'text-gray-600'}`}>
@@ -157,7 +166,7 @@ export function Upcoming() {
               </div>
             ) : (
               <div className="text-center py-8 text-gray-400">
-                <p>No races available for 2026 yet.</p>
+                <p>The {selectedYear} calendar hasn't been published yet.</p>
                 <p className="text-sm mt-2">Calendar will be updated when released.</p>
               </div>
             )}
@@ -200,7 +209,7 @@ export function Upcoming() {
                     {selectedRace.race_name}
                   </h2>
                   <p className="text-gray-400 text-sm mt-1">
-                    Round {selectedRace.round} • {selectedRace.date}
+                    Round {selectedRace.round} • {formatRaceDate(selectedRace.date)}
                   </p>
                 </div>
                 
@@ -210,7 +219,7 @@ export function Upcoming() {
                     className="btn-primary"
                     disabled={preparing}
                   >
-                    {selectedYear >= 2026 ? 'Prepare & Generate Prediction' : 'Generate Prediction'}
+                    {needsPreparation ? 'Prepare & Generate Prediction' : 'Generate Prediction'}
                   </button>
                 )}
                 {preparing && (

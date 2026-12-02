@@ -11,6 +11,7 @@ import { GridVsPredictedChart, PositionDeltaChart } from '../components/Charts';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import type { Race } from '../types';
+import { DEFAULT_YEARS, formatRaceDate } from '../lib/format';
 
 export function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -75,7 +76,7 @@ export function Dashboard() {
           selectedRound={selectedRound}
           onYearChange={handleYearChange}
           onRoundChange={setSelectedRound}
-          availableYears={status?.available_years || [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]}
+          availableYears={status?.available_years || DEFAULT_YEARS}
         />
       </div>
 
@@ -93,7 +94,7 @@ export function Dashboard() {
                 </h2>
               </div>
               <div className="text-gray-400 mt-1">
-                {selectedYear} Season • {selectedRace.date}
+                {selectedYear} Season • {formatRaceDate(selectedRace.date)}
               </div>
             </div>
             <div className="flex items-center gap-2">

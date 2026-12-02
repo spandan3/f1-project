@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../lib/api';
 import { RaceSelector } from '../components/RaceSelector';
 import type { Race } from '../types';
+import { DEFAULT_YEARS, formatRaceDate } from '../lib/format';
 
 export function Landing() {
   const navigate = useNavigate();
@@ -51,7 +52,9 @@ export function Landing() {
           <div className="inline-flex items-center gap-2 bg-f1-red/20 border border-f1-red/30 
                          rounded-full px-4 py-2 mb-8 animate-fade-in">
             <span className="w-2 h-2 bg-f1-red rounded-full animate-pulse" />
-            <span className="text-f1-red text-sm font-medium">2026 Season Ready</span>
+            <span className="text-f1-red text-sm font-medium">
+              {status?.upcoming_season ? `Predicting the ${status.upcoming_season} season` : 'LightGBM ranking model'}
+            </span>
           </div>
 
           {/* Main Title */}
@@ -78,7 +81,7 @@ export function Landing() {
               selectedRound={selectedRound}
               onYearChange={setSelectedYear}
               onRoundChange={setSelectedRound}
-              availableYears={status?.available_years || [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]}
+              availableYears={status?.available_years || DEFAULT_YEARS}
             />
 
             {/* Selected Race Preview */}
@@ -88,7 +91,7 @@ export function Landing() {
                   <div>
                     <div className="text-white font-medium">{selectedRace.race_name}</div>
                     <div className="text-gray-400 text-sm">
-                      Round {selectedRace.round} • {selectedRace.date}
+                      Round {selectedRace.round} • {formatRaceDate(selectedRace.date)}
                     </div>
                   </div>
                   <div className="text-3xl font-racing text-f1-red">
@@ -112,11 +115,11 @@ export function Landing() {
           {/* Quick Stats */}
           <div className="grid grid-cols-3 gap-4 mt-12 max-w-lg mx-auto animate-fade-in-up stagger-3">
             <div className="text-center">
-              <div className="text-2xl font-bold text-white">{status?.available_years?.length || 8}</div>
+              <div className="text-2xl font-bold text-white">{status?.available_years?.length ?? '—'}</div>
               <div className="text-gray-500 text-sm">Seasons</div>
             </div>
             <div className="text-center">
-              <div className="text-2xl font-bold text-white">173</div>
+              <div className="text-2xl font-bold text-white">{status?.total_races ?? '—'}</div>
               <div className="text-gray-500 text-sm">Races</div>
             </div>
             <div className="text-center">
@@ -161,7 +164,7 @@ export function Landing() {
       <section className="py-16 px-4 racing-stripes">
         <div className="max-w-4xl mx-auto text-center">
           <h2 className="font-racing text-2xl sm:text-3xl text-white mb-6">
-            Ready for the 2026 Season?
+            Ready for the {status?.upcoming_season ?? 'next'} season?
           </h2>
           <p className="text-gray-400 mb-8">
             Make predictions before each race and see how accurate the model becomes.

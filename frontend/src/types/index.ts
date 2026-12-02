@@ -3,6 +3,13 @@ export interface StatusResponse {
   model_exists: boolean;
   features_exist: boolean;
   available_years: number[];
+  data_years?: string;
+  first_year?: number;
+  last_year?: number;
+  total_races?: number;
+  total_rows?: number;
+  upcoming_season?: number;
+  upcoming_races?: number;
 }
 
 export interface Race {

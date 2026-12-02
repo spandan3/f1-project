@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../lib/api';
 import type { Race } from '../types';
+import { DEFAULT_YEARS } from '../lib/format';
 
 interface RaceSelectorProps {
   selectedYear: number;
@@ -9,6 +10,7 @@ interface RaceSelectorProps {
   onRoundChange: (round: number) => void;
   availableYears?: number[];
   showUpcoming?: boolean;
+  upcomingSeason?: number;
 }
 
 export function RaceSelector({
@@ -16,8 +18,9 @@ export function RaceSelector({
   selectedRound,
   onYearChange,
   onRoundChange,
-  availableYears = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025],
+  availableYears = DEFAULT_YEARS,
   showUpcoming = false,
+  upcomingSeason,
 }: RaceSelectorProps) {
   const { data: races, isLoading: racesLoading } = useQuery({
     queryKey: ['races', selectedYear],
@@ -25,9 +28,10 @@ export function RaceSelector({
     enabled: selectedYear > 0,
   });
 
-  const years = showUpcoming 
-    ? [...availableYears, 2026] 
-    : availableYears;
+  const years =
+    showUpcoming && upcomingSeason && !availableYears.includes(upcomingSeason)
+      ? [...availableYears, upcomingSeason]
+      : availableYears;
 
   const handleYearChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const year = Number(e.target.value);
@@ -52,7 +56,7 @@ export function RaceSelector({
         >
           {years.map((year) => (
             <option key={year} value={year}>
-              {year} {year === 2026 ? '(Upcoming)' : 'Season'}
+              {year} {year === upcomingSeason && !availableYears.includes(year) ? '(Upcoming)' : 'Season'}
             </option>
           ))}
         </select>
@@ -91,7 +95,7 @@ export function RaceSelectorCompact({
   selectedRound,
   onYearChange,
   onRoundChange,
-  availableYears = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025],
+  availableYears = DEFAULT_YEARS,
 }: RaceSelectorProps) {
   const { data: races, isLoading } = useQuery({
     queryKey: ['races', selectedYear],

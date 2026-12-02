@@ -37,7 +37,9 @@ export function Layout() {
               </div>
               <div className="hidden sm:block">
                 <span className="font-racing text-xl text-white">PREDICTOR</span>
-                <span className="block text-xs text-gray-500">2026 Season Ready</span>
+                <span className="block text-xs text-gray-500">
+                  {status?.upcoming_season ? `${status.upcoming_season} season` : 'Race outcome predictions'}
+                </span>
               </div>
             </Link>
 
@@ -90,7 +92,7 @@ export function Layout() {
               F1 Race Prediction System — Built with LightGBM & FastF1
             </div>
             <div className="flex items-center gap-4 text-sm text-gray-500">
-              <span>Data: 2018-2025</span>
+              <span>Data: {status?.data_years ?? '—'}</span>
               <span>•</span>
               <span>{status?.available_years?.length || 0} seasons</span>
             </div>

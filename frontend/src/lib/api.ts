@@ -46,13 +46,6 @@ class ApiClient {
     );
   }
 
-  async refreshData(years: string = '2018-2025'): Promise<{ status: string; message: string }> {
-    return this.request<{ status: string; message: string }>(
-      `/refresh-data?years=${years}`,
-      { method: 'POST' }
-    );
-  }
-
   async askChatbot(question: string, useLlm: boolean = true): Promise<ChatResponse> {
     return this.request<ChatResponse>(
       `/chat?question=${encodeURIComponent(question)}&use_llm=${useLlm}`,
